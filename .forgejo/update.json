@@ -1,6 +1,6 @@
 {
-  "version": "v1.0.0 (705-c9386ed-release)-ci6",
-  "versionCode": 705,
-  "zipUrl": "https://git.digtvbg.com/ivangotoy/ReZygisk/releases/download/v1.0.0-705-c9386ed-release-ci6/ReZygisk-v1.0.0-705-c9386ed-release-ci6.zip",
-  "changelog": "https://git.digtvbg.com/ivangotoy/ReZygisk/raw/commit/c9386edbb30743ffd9a896dd349691d37f96f3e1/README.md"
+  "version": "v1.0.0 (736-bb3e9f6-release)-ci7",
+  "versionCode": 736,
+  "zipUrl": "https://git.digtvbg.com/ivangotoy/ReZygisk/releases/download/v1.0.0-736-bb3e9f6-release-ci7/ReZygisk-v1.0.0-736-bb3e9f6-release-ci7.zip",
+  "changelog": "https://git.digtvbg.com/ivangotoy/ReZygisk/raw/commit/bb3e9f6278a6a6f40aa46ef39a265949042cd74d/README.md"
 }
