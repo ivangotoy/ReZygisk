@@ -68,8 +68,10 @@ int parse_int(const char *s) { return atoi(s); }
 bool rezygiskd_update_mns(enum mount_namespace_state s, char *b, size_t n) { (void)s; (void)b; (void)n; return false; }
 static int flags_requests = 0;
 uint32_t rezygiskd_get_process_flags(uid_t u, const char *const p) { (void)u; (void)p; flags_requests++; return 0; }
-int rezygiskd_get_module_dir(size_t i) { (void)i; return -1; }
-int rezygiskd_connect_companion(size_t i) { (void)i; return -1; }
+/* the zygiskd index of the last companion and module dir request */
+static size_t companion_index = SIZE_MAX, module_dir_index = SIZE_MAX;
+int rezygiskd_get_module_dir(size_t i) { module_dir_index = i; return -1; }
+int rezygiskd_connect_companion(size_t i) { companion_index = i; return -1; }
 const char *read_std_string(const void *p) { (void)p; return ""; }
 bool plti_remove_hook_by_prefix(struct plti *c, const char *l, const char *n, void **o) { (void)c; (void)l; (void)n; (void)o; return false; }
 bool plti_remove_hook(struct plti *c, const char *l, const char *n, void **o) { (void)c; (void)l; (void)n; (void)o; return false; }
@@ -109,11 +111,13 @@ bool csoloader_unload(struct csoloader *lib) { (void)lib; return true; }
 static void fake_entry(void *a, void *b) { (void)a; (void)b; }
 void *csoloader_get_symbol(struct csoloader *lib, const char *name) { (void)lib; (void)name; return (void *)fake_entry; }
 
-/* the daemon closes the gap after each removal, like zygiskd.c does */
+/* the daemon closes the gap after each removal, like zygiskd.c does; the removal with the
+   number fail_removal_at fails (the daemon keeps that module) */
+static int fail_removal_at = -1;
 bool rezygiskd_remove_module(size_t index) {
   removed[removed_count++] = index;
 
-  return true;
+  return removed_count - 1 != fail_removal_at;
 }
 
 static int test_remove_failed_modules(void) {
@@ -137,6 +141,44 @@ static int test_remove_failed_modules(void) {
   printf("removed %d module(s): indices", removed_count);
   for (int i = 0; i < removed_count; i++) printf(" %zu", removed[i]);
   printf(", %zu loaded\n", zygisk_module_length);
+
+  return 1;
+}
+
+/* ---- a failed removal: zygiskd keeps [a, b, w] after a, then [a, w] after b, so the loaded
+   module w (loader slot 0) is zygiskd's module 1 for its companion and module dir; an id
+   outside the loaded modules reaches neither request ---- */
+static int test_companion_index_after_failed_removal(void) {
+  const char *dir = getenv("TEST_DIR");
+  if (dir == NULL) return 2;
+  mkdir(dir, 0700);
+
+  const char *names[3] = { "broken_a.so", "broken_b.so", "working.so" };
+  for (int i = 0; i < 3; i++) {
+    snprintf(module_paths[i], PATH_MAX, "%s/%s", dir, names[i]);
+    FILE *f = fopen(module_paths[i], "w");
+    if (f == NULL) return 2;
+    fclose(f);
+  }
+
+  fail_removal_at = 0;
+  if (!load_modules_only() || zygisk_module_length != 1) return 2;
+
+  struct zygisk_context ctx;
+  memset(&ctx, 0, sizeof(ctx));
+  g_ctx = &ctx;
+  api_connect_companion(zygisk_modules[0].api.impl);
+  api_get_module_dir(zygisk_modules[0].api.impl);
+  size_t first_companion = companion_index, first_dir = module_dir_index;
+
+  companion_index = module_dir_index = SIZE_MAX;
+  api_connect_companion(ENCODE_ID((void *)1));
+  api_get_module_dir(ENCODE_ID((void *)1));
+  g_ctx = NULL;
+
+  if (first_companion == 1 && first_dir == 1 && companion_index == SIZE_MAX && module_dir_index == SIZE_MAX) return 0;
+
+  printf("companion index %zu, module dir index %zu (want 1, 1); out-of-range id: %zu, %zu\n", first_companion, first_dir, companion_index, module_dir_index);
 
   return 1;
 }
@@ -609,6 +651,7 @@ int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
 
   if (strcmp(argv[1], "remove_failed_modules") == 0) return test_remove_failed_modules();
+  if (strcmp(argv[1], "companion_index_after_failed_removal") == 0) return test_companion_index_after_failed_removal();
   if (strcmp(argv[1], "unregistered_module_skipped") == 0) return test_unregistered_module_skipped();
   if (strcmp(argv[1], "isolated_without_data_dir") == 0) return test_isolated_without_data_dir();
   if (strcmp(argv[1], "fork_parent_releases_name") == 0) return test_fork_parent_releases_name();

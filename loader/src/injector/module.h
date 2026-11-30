@@ -161,6 +161,9 @@ struct rezygisk_module {
   void (*zygisk_module_entry)(void *, void *);
 
   bool unload;
+
+  /* INFO: Its index in ReZygiskd's list, which keeps a module whose removal failed */
+  size_t daemon_index;
 };
 
 /*
