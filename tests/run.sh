@@ -7,7 +7,8 @@
 
 R=$(cd "$(dirname "$0")/.." && pwd)
 W=$(mktemp -d "${TMPDIR:-/tmp}/rezygisk-tests.XXXXXX") || exit 1
-trap 'rm -rf "$W"' EXIT
+# the status the run ends with is kept (mksh ends with the trap's last command otherwise)
+trap 'rc=$?; rm -rf "$W"; exit "$rc"' EXIT
 # an interrupted run ends (through the EXIT trap), it does not go on without $W
 trap 'exit 130' INT TERM
 ORIG_PATH=$PATH
@@ -1129,6 +1130,18 @@ if command -v python3 >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
 else
   skip "workflow dispatched-commit check" "python3/git missing"
 fi
+
+# an interrupted run ends and removes its scratch dir: the trap lines at the top of this file
+# run in a child shell that sends TERM to itself (its own $$, never a pid from here); the
+# child must end with 130 before its next statement, its scratch dir gone
+new_case trap-term
+sed -n "/^trap /p" "$R/tests/run.sh" > "$C/traps.sh"
+printf '%s\n' 'W=$(mktemp -d "$1/w.XXXXXX") || exit 9' 'echo "$W" > "$1/wdir"' '. "$1/traps.sh"' 'kill -TERM $$' 'echo continued > "$1/continued"' > "$C/child.sh"
+sh "$C/child.sh" "$C" > "$C/out" 2>&1
+_rc=$?
+_wd=$(cat "$C/wdir" 2>/dev/null)
+_got="rc=$_rc continued=$([ -e "$C/continued" ] && echo yes || echo no) scratch=$([ -n "$_wd" ] && [ ! -e "$_wd" ] && echo removed || echo left)"
+expect_eq "run.sh: TERM ends the run at once and removes its scratch dir" "rc=130 continued=no scratch=removed" "$_got"
 
 # a case dir that is not a repository (git init failed) never resolves to one above $W: the
 # statements at the top of this file run with W under a decoy repository of the test's own
