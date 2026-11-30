@@ -542,6 +542,7 @@ c_test zygiskd_daemon_timeout gone_client_process_flags "zygiskd: a flags reques
 c_build zygiskd_companion "$R/tests/c/zygiskd_companion_test.c" "$R/zygiskd/src/utils.c"
 c_test zygiskd_companion survives_gone_client "zygiskd companion: a client gone before its ack does not end the companion"
 c_test zygiskd_companion channel_cloexec "zygiskd companion: programs a module companion starts do not inherit its channel to zygiskd"
+c_test zygiskd_companion unchanged_fd_closed "zygiskd companion: a client fd the module left alone is reported as closed and closed"
 c_test zygiskd_companion idle_fork_fails "test harness: a companion that could not be forked is never signalled (no kill of pid -1)"
 c_build zygiskd_companion_timeout "$R/tests/c/zygiskd_companion_test.c" "$R/zygiskd/src/utils.c" -DZYGISKD_PEER_TIMEOUT_MS=200
 c_test zygiskd_companion_timeout handshake_never_comes "zygiskd companion: a handshake that never comes ends the companion in time"
@@ -612,6 +613,7 @@ c_test monitor ctl_start_seize_fails "monitor: ctl start stays stopped when init
 c_test monitor exec_stop_unknown_program "monitor: a process at its exec stop whose program cannot be read is detached, not left stopped"
 c_test monitor sigchld_before_seize "monitor: a fork of init right after it is seized reaches the monitor, init is not left stopped"
 c_test monitor exec_stop_other_signal "monitor: an app_process stopped by another signal before the SIGSTOP is detached with that signal, not left stopped"
+c_test monitor epoll_error_logged "monitor: a failing event fd is logged with the epoll flags it reported, its callback not run"
 
 # monitor waits with a short REZYGISK_TRACE_TIMEOUT_MS
 c_build monitor_timeout "$R/tests/c/monitor_test.c" -DREZYGISK_TRACE_TIMEOUT_MS=200

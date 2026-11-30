@@ -1204,6 +1204,47 @@ static int test_exec_stop_other_signal(void) {
   return 1;
 }
 
+/* an fd failing in the event loop (EPOLLHUP: a pipe whose writer is gone) is logged with the
+   flags epoll reported for it, and its callback is not run */
+static char failed_event_log[1024];
+static void capture_failed_event(const char *text) {
+  if (strncmp(text, "Failed event", strlen("Failed event")) == 0) snprintf(failed_event_log, sizeof(failed_event_log), "%s", text);
+}
+static bool hup_callback_ran = false;
+static void hup_callback(void) {
+  hup_callback_ran = true;
+}
+
+static int test_epoll_error_logged(void) {
+  int p[2];
+  if (pipe(p) == -1) return 2;
+  close(p[1]);
+
+  /* the flags epoll reports for that fd, read on an epoll instance of the test */
+  int ep = epoll_create1(0);
+  struct epoll_event ev = { .events = EPOLLIN | EPOLLET, .data.fd = p[0] };
+  struct epoll_event seen = { 0 };
+  if (ep == -1 || epoll_ctl(ep, EPOLL_CTL_ADD, p[0], &ev) == -1 || epoll_wait(ep, &seen, 1, 1000) != 1) return 2;
+  close(ep);
+  if (!(seen.events & EPOLLHUP)) return 2;
+
+  if (!monitor_events_init()) return 2;
+  if (!monitor_events_register_event(hup_callback, p[0], EPOLLIN | EPOLLET)) return 2;
+
+  alarm(5);
+  tests_log_hook = capture_failed_event;
+  monitor_events_loop();
+  tests_log_hook = NULL;
+
+  char want[64];
+  snprintf(want, sizeof(want), "Failed event (epoll events 0x%x)", (unsigned int)seen.events);
+  if (!hup_callback_ran && strcmp(failed_event_log, want) == 0) return 0;
+
+  printf("logged: \"%s\", expected: \"%s\", callback ran: %d\n", failed_event_log, want, hup_callback_ran);
+
+  return 1;
+}
+
 /* init is seized and forks at once: the SIGCHLD reporting its fork stop
    reaches the monitor's loop (waitpid is called), it is not discarded
    leaving init stopped */
@@ -1263,5 +1304,6 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "ctl_queue_full") == 0) return test_ctl_queue_full();
   if (strcmp(argv[1], "sigchld_before_seize") == 0) return test_sigchld_before_seize();
   if (strcmp(argv[1], "exec_stop_other_signal") == 0) return test_exec_stop_other_signal();
+  if (strcmp(argv[1], "epoll_error_logged") == 0) return test_epoll_error_logged();
   return 2;
 }

@@ -246,6 +246,42 @@ static int test_idle_longer_than_limit(void) {
     return result;
 }
 
+/* a module entry that leaves the client fd alone: the companion says it closes the fd, and does */
+static int test_unchanged_fd_closed(void) {
+  int sv[2];
+  if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1) return 2;
+
+  struct companion_module_thread_args *args = malloc(sizeof(*args));
+  if (!args) return 2;
+  args->fd = sv[1];
+  args->entry = t_entry;
+
+  /* the zygiskd LOG macros also print to stdout: a file catches them */
+  char path[] = "companion-log.XXXXXX";
+  int log_fd = mkstemp(path);
+  if (log_fd == -1) return 2;
+  unlink(path);
+  fflush(stdout);
+  int saved = dup(STDOUT_FILENO);
+  dup2(log_fd, STDOUT_FILENO);
+  entry_thread(args);
+  fflush(stdout);
+  dup2(saved, STDOUT_FILENO);
+  close(saved);
+
+  char text[512] = { 0 };
+  pread(log_fd, text, sizeof(text) - 1, 0);
+  close(log_fd);
+
+  bool said = strstr(text, " - Client fd unchanged after module entry, closing it") != NULL;
+  bool closed = fcntl(sv[1], F_GETFD) == -1 && errno == EBADF;
+  if (said && closed) return 0;
+
+  printf("logged: \"%s\", fd closed: %d\n", text, closed);
+
+  return 1;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
@@ -253,6 +289,7 @@ int main(int argc, char **argv) {
 
   if (strcmp(argv[1], "survives_gone_client") == 0) return test_survives_gone_client();
   if (strcmp(argv[1], "channel_cloexec") == 0) return test_channel_cloexec();
+  if (strcmp(argv[1], "unchanged_fd_closed") == 0) return test_unchanged_fd_closed();
 
   if (strcmp(argv[1], "handshake_never_comes") == 0) return test_handshake_never_comes();
   if (strcmp(argv[1], "idle_longer_than_limit") == 0) return test_idle_longer_than_limit();
