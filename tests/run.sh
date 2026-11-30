@@ -822,6 +822,36 @@ for part in loader zygiskd; do
   check "make $part: clean and a build in one call still builds" test -f "$MK_OBJ"
 done
 
+# module step: a copy that fails for an arch that is not the last stops the step (a for loop
+# alone ends with the status of its last command); python3 is a stand-in for sign.py
+if have make; then
+  new_case mk-loops
+  TOP="$C/top"; mkdir -p "$TOP/loader/src" "$TOP/zygiskd/src" "$TOP/module/src/META-INF/com/google/android" "$TOP/webroot" "$TOP/scripts"
+  cp "$R/Makefile" "$R/common.mk" "$TOP/"
+  for f in loader/src/a.c zygiskd/src/a.c webroot/x scripts/sign.py; do : > "$TOP/$f"; done
+  for f in customize.sh post-fs-data.sh service.sh uninstall.sh verify.sh sepolicy.rule rezygisk.sh banner.png module.prop \
+           META-INF/com/google/android/update-binary META-INF/com/google/android/updater-script; do : > "$TOP/module/src/$f"; done
+  printf 'all:\n\t@:\n' > "$TOP/loader/Makefile"; printf 'all:\n\t@:\n' > "$TOP/zygiskd/Makefile"
+  printf '#!/bin/sh\nexit 0\n' > "$S/python3"; chmod +x "$S/python3"
+  O="$TOP/build/obj/debug"
+  for arch in archa archb; do
+    mkdir -p "$O/zygiskd/$arch" "$O/loader/$arch/stripped"
+    : > "$O/loader/$arch/stripped/libzygisk.so"; : > "$O/loader/$arch/stripped/libzygisk_ptrace.so"
+  done
+  : > "$O/zygiskd/archb/zygiskd"
+  mk_l() { (cd "$TOP" && PATH="$S:$PATH" make BUILD_DIR="$TOP/build" BUILD_TYPE=debug VER_CODE=1 COMMIT_HASH=test ARCHS="archa archb" "$@") >> "$C/out" 2>&1; echo $?; }
+  mk_l "$O/loader/.done" "$O/zygiskd/.done" > /dev/null
+  _rc=$(mk_l "$TOP/build/module-debug.done")
+  expect_eq "make: a failed copy for an arch that is not the last fails the module step" "rc=2 stamp=none" "rc=$_rc stamp=$([ -e "$TOP/build/module-debug.done" ] && echo made || echo none)"
+  # the same for the scripts: the first one missing
+  : > "$O/zygiskd/archa/zygiskd"; rm -f "$TOP/module/src/customize.sh"
+  _rc=$(mk_l "$TOP/build/module-debug.done")
+  expect_eq "make: a failed sed of a script that is not the last fails the module step" "rc=2 stamp=none" "rc=$_rc stamp=$([ -e "$TOP/build/module-debug.done" ] && echo made || echo none)"
+else
+  mk_skip "make: a failed copy for an arch that is not the last fails the module step"
+  mk_skip "make: a failed sed of a script that is not the last fails the module step"
+fi
+
 # the plti library follows its submodule's files (csoloader has the same rule)
 if have make; then
   mk_tree mk-plti loader
