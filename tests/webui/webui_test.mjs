@@ -306,6 +306,24 @@ switch (testCase) {
     }
     break
   }
+  case 'amoled_after_light_switch_color': {
+    // Light, then Amoled in the same session: every color Light sets is set again by Amoled
+    // (the switch track color was left light on the black theme)
+    const props = {}
+    const root = { style: { setProperty: (name, value) => { props[name] = value } } }
+    const pageDocument = globalThis.document
+    globalThis.document = new Proxy({}, { get: (t, p) => (p === 'querySelector' ? () => root : pageDocument[p]) })
+    const light = await import(pathToFileURL(join(web, 'js', 'themes', 'light.js')) + '?themes')
+    const amoled = await import(pathToFileURL(join(web, 'js', 'themes', 'amoled.js')) + '?themes')
+    globalThis.document = pageDocument
+    light.setLight(false)
+    const lightProps = { ...props }
+    for (const name of Object.keys(props)) delete props[name]
+    amoled.setAmoled(false)
+    const left = Object.keys(lightProps).filter((name) => !(name in props))
+    if (left.length) fail(`left as Light set them: ${left.map((name) => `${name}=${lightProps[name]}`).join(', ')}`)
+    break
+  }
   case 'rtl_restored': {
     // Arabic chosen in an earlier session: the page opens right to left
     const store = { '/TreatWheel/language': 'ar_EG' }

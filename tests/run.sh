@@ -891,6 +891,7 @@ node_test home_zygote64_not_injected "WebUI: a 64-bit zygote reported as not inj
 node_test monitor_ctl_binary "WebUI: the monitor buttons use the installed zygisk-ptrace, also on 32-bit-only devices"
 node_test actions_listeners_once "WebUI: a monitor button tap runs one command, also after the Actions page was opened several times"
 node_test system_theme_follows_choice "WebUI: an OS light/dark switch follows the theme chosen in this session, not the one saved at start"
+node_test amoled_after_light_switch_color "WebUI: Amoled chosen after Light sets every color Light set, the switch track included"
 node_test rtl_restored "WebUI: opened with Arabic chosen earlier, the page is right to left"
 node_test language_switch_retranslates "WebUI: a page re-translated after a language switch reads as the page shown in that language, for every pair of shipped languages"
 node_test settings_reload_listeners_once "WebUI: after a language pick reloads the settings page, one tap on a switch flips it once"
