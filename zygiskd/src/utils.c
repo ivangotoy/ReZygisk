@@ -508,40 +508,31 @@ bool check_unix_socket(int fd, bool block) {
 }
 
 /* INFO: Cannot use restrict here as execv does not have restrict */
+/* INFO: Starts file without waiting for it: 0, or -1 if the fork fails. Its stdout is
+           /dev/null: nothing reads its output, and a pipe whose reader is gone (the
+           caller exits right after) fails every write. */
 int non_blocking_execv(const char *restrict file, char *const argv[]) {
-  int link[2];
   pid_t pid;
-
-  if (pipe(link) == -1) {
-    LOGE("pipe: %s", strerror(errno));
-
-    return -1;
-  }
 
   if ((pid = fork()) == -1) {
     LOGE("fork: %s", strerror(errno));
-
-    close(link[0]);
-    close(link[1]);
 
     return -1;
   }
 
   if (pid == 0) {
-    dup2(link[1], STDOUT_FILENO);
-    close(link[0]);
-    close(link[1]);
+    int null_fd = open("/dev/null", O_WRONLY);
+    if (null_fd != -1 && null_fd != STDOUT_FILENO) {
+      dup2(null_fd, STDOUT_FILENO);
+      close(null_fd);
+    }
 
     execv(file, argv);
 
     _exit(1);
-  } else {
-    close(link[1]);
-
-    return link[0];
   }
 
-  return -1;
+  return 0;
 }
 
 void stringify_root_impl_name(struct root_impl impl, char *restrict output) {

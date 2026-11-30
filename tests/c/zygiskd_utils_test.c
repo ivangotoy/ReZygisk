@@ -402,6 +402,40 @@ static int test_datagram_queue_full(void) {
   return 1;
 }
 
+/* a program started by non_blocking_execv (the companion) writes to its stdout after its
+   starter has gone (the companion's intermediate child exits at once, SIGPIPE is ignored in
+   zygiskd): the write succeeds */
+static int test_execv_stdout_writable(void) {
+  if (make_test_dir() == -1) return 2;
+  if (chdir(getenv("TEST_DIR")) == -1) return 2;
+  unlink("write.status");
+  signal(SIGPIPE, SIG_IGN);
+
+  char *argv[] = { "sh", "-c", "sleep 0.3; printf x; echo $? > write.status.tmp; mv write.status.tmp write.status", NULL };
+  int r = non_blocking_execv("/bin/sh", argv);
+  if (r == -1) return 2;
+  /* what the caller gets back is dropped with the caller */
+  if (r > STDERR_FILENO) close(r);
+
+  char got[8] = { 0 };
+  for (int i = 0; i < 50; i++) {
+    FILE *f = (fopen)("write.status", "r");
+    if (f) {
+      if (fgets(got, sizeof(got), f) == NULL) got[0] = '\0';
+      (fclose)(f);
+
+      break;
+    }
+    usleep(100000);
+  }
+
+  if (strcmp(got, "0\n") == 0) return 0;
+
+  printf("the started program's write to stdout ended with status \"%s\"\n", got);
+
+  return 1;
+}
+
 /* mountinfo writes a space, tab, newline or backslash in a path as \ooo (proc(5)): umount2
    gets the path back, decoded once (an escaped backslash followed by digits stays as it is) */
 static int test_umount_escaped_target(void) {
@@ -445,6 +479,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "sockcreate_no_leak") == 0) return test_sockcreate_no_leak();
   if (strcmp(argv[1], "clean_ns_unshare_fails") == 0) return test_clean_ns_unshare_fails();
   if (strcmp(argv[1], "umount_escaped_target") == 0) return test_umount_escaped_target();
+  if (strcmp(argv[1], "execv_stdout_writable") == 0) return test_execv_stdout_writable();
   if (strcmp(argv[1], "clean_ns_helper_hangs") == 0) return test_clean_ns_helper_hangs();
   if (strcmp(argv[1], "datagram_queue_full") == 0) return test_datagram_queue_full();
   if (strcmp(argv[1], "exec_output") == 0) return exec_timeout("echo hello", true, "hello");
