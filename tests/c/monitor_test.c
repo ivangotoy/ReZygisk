@@ -899,6 +899,47 @@ static int test_dead_daemon_pid_reused(void) {
   return 1;
 }
 
+/* a pid the monitor never saw whose first status is its exit (killed before its first stop
+   was reported) takes no slot: a later process with that pid would be taken for a known one */
+static int test_exit_first_untracked(void) {
+  if (write_prop(PROP_FIXTURE) == -1) return 2;
+
+  pid_t pid = fork();
+  if (pid == -1) return 2;
+  if (pid == 0) {
+    alarm(10);
+    if (!prepare_environment()) _exit(2);
+    if (!sigchld_listener_init()) _exit(2);
+
+    tracing_state = TRACING;
+
+    exited_pid = 6000;
+    exited_status = 9;
+    echild_mode = true;
+    kill(getpid(), SIGCHLD);
+
+    sigchld_listener_callback();
+
+    for (size_t i = 0; i < sigchld_process_count; i++) {
+      if (sigchld_process[i] != 6000) continue;
+
+      printf("pid 6000 tracked after its exit\n");
+
+      _exit(1);
+    }
+
+    _exit(0);
+  }
+
+  int status = 0;
+  if (waitpid(pid, &status, 0) != pid) return 2;
+  if (WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
+
+  printf("child status 0x%x\n", status);
+
+  return 1;
+}
+
 /* an automatic stop (e.g. "Zygote crashed") must show up in module.prop
    once tracing of init has stopped */
 static int test_auto_stop_updates_status(void) {
@@ -1347,6 +1388,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "sigchld_echild_tracing") == 0) return test_sigchld_echild_tracing();
   if (strcmp(argv[1], "daemon_exit_updates_status") == 0) return test_daemon_exit_updates_status();
   if (strcmp(argv[1], "dead_daemon_pid_reused") == 0) return test_dead_daemon_pid_reused();
+  if (strcmp(argv[1], "exit_first_untracked") == 0) return test_exit_first_untracked();
   if (strcmp(argv[1], "auto_stop_updates_status") == 0) return test_auto_stop_updates_status();
   if (strcmp(argv[1], "status_no_line_injection") == 0) return test_status_no_line_injection();
   if (strcmp(argv[1], "info_module_count_bounded") == 0) return test_info_module_count_bounded();

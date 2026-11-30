@@ -712,6 +712,10 @@ void sigchld_listener_callback() {
       }
 
       if (state == 0) {
+        /* INFO: Gone before its first stop was reported: nothing to trace, and a slot
+                   would make a later process with this pid look known */
+        if (!WIFSTOPPED(sigchld_status)) continue;
+
         LOGV("New process %d attached", pid);
 
         for (size_t i = 0; i < sigchld_process_count; i++) {

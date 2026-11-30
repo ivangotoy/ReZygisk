@@ -606,6 +606,7 @@ c_test monitor state_json_write_failure_keeps_old "monitor: failed state.json wr
 c_test monitor sigchld_echild_tracing "monitor: SIGCHLD with no child left does not spin on waitpid"
 c_test monitor daemon_exit_updates_status "monitor: ReZygiskd exit is shown in module.prop at once"
 c_test monitor dead_daemon_pid_reused "monitor: an init child that gets the pid of the exited ReZygiskd is resumed and tracked, not taken for the daemon"
+c_test monitor exit_first_untracked "monitor: a process whose first status is its exit takes no tracking slot"
 c_test monitor auto_stop_updates_status "monitor: an automatic stop is shown in module.prop once init is released"
 c_test monitor status_no_line_injection "monitor: line breaks in the daemon error text add no module.prop lines"
 c_test monitor info_module_count_bounded "monitor: module count larger than the datagram allocates nothing for it"
