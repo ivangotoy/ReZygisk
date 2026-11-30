@@ -73,4 +73,4 @@ Para quaisquer problemas no ReZygisk ou qualquer projeto da PerformanC, sinta-se
 
 ## Licença
 
-ReZygisk é licenciado em [AGPL 3.0](./LICENSE). Você pode ler mais em [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0).
+ReZygisk é licenciado em [AGPL 3.0](../LICENSE). Você pode ler mais em [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0).

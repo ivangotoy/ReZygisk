@@ -75,4 +75,4 @@ Es obligatorio seguir las [Guías de Contribución](https://github.com/Performan
 
 ## Licencia
 
-ReZygisk está bajo la licencia [AGPL 3.0](./LICENSE). Podés leer más sobre esto en la [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0).
+ReZygisk está bajo la licencia [AGPL 3.0](../LICENSE). Podés leer más sobre esto en la [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0).

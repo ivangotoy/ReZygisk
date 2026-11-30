@@ -107,6 +107,6 @@
 
 ## مجوز
 
-ReZygisk تحت مجوز [AGPL 3.0](./LICENSE) منتشر شده است. می‌توانید اطلاعات بیشتری را در [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0) بخوانید.
+ReZygisk تحت مجوز [AGPL 3.0](../LICENSE) منتشر شده است. می‌توانید اطلاعات بیشتری را در [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0) بخوانید.
 
 </div>

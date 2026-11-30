@@ -78,4 +78,4 @@ Wajib mengikuti [Pedoman Kontribusi](https://github.com/PerformanC/contributing)
 
 ## Lisensi
 
-ReZygisk sebagian besar berlisensi di bawah GPL, oleh Dr-TSNG, tetapi juga AGPL 3.0, oleh The PerformanC Organization, untuk kode yang ditulis ulang. Anda dapat juga membaca lebih lanjut di [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0).
+ReZygisk berlisensi di bawah [AGPL 3.0](../LICENSE). Anda dapat juga membaca lebih lanjut di [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0).

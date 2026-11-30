@@ -157,6 +157,19 @@ for mod in $(sed -n 's/^from \([A-Za-z0-9_]*\).*/\1/p; s/^import \([A-Za-z0-9_]*
   if printf '%s\n' "$deps" | grep -q "\`$mod\`"; then ok "README lists $mod (imported by sign.py)"; else bad "README lists $mod (imported by sign.py)"; fi
 done
 
+echo "== README links"
+# every relative link of the READMEs points at a file of the repo (a leading / is the repo
+# root), and each README links the repo's LICENSE
+for f in "$R"/README.md "$R"/READMEs/*.md; do
+  rel=${f#"$R"/}; dir=${f%/*}; missing="" license=no
+  for t in $(grep -o '](\([^)]*\))' "$f" | sed 's/^](//; s/)$//; s/#.*//'); do
+    case "$t" in http://*|https://*|mailto:*|"") continue ;; /*) p="$R$t" ;; *) p="$dir/$t" ;; esac
+    [ -e "$p" ] || missing="$missing $t"
+    [ "$p" -ef "$R/LICENSE" ] && license=yes
+  done
+  if [ -z "$missing" ] && [ "$license" = yes ]; then ok "$rel: links resolve, LICENSE linked"; else bad "$rel: links resolve, LICENSE linked" "missing:$missing; LICENSE linked: $license"; fi
+done
+
 echo "== post-fs-data.sh"
 # pfd_case <name>: module tree $C/modules/rezygisk with fake ptracer binaries
 pfd_case() {

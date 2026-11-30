@@ -75,4 +75,4 @@ ReZygisk — це форк Zygisk Next, самостійної реалізац�
 
 ## Ліцензія
 
-ReZygisk розповсюджується на умовах ліцензії [AGPL 3.0](./LICENSE). Більше інформації про неї можна знайти на сайті [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0).
+ReZygisk розповсюджується на умовах ліцензії [AGPL 3.0](../LICENSE). Більше інформації про неї можна знайти на сайті [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0).
