@@ -13,6 +13,8 @@ trap 'exit 130' INT TERM
 ORIG_PATH=$PATH
 # the git calls below act on repositories under $W only, never on one named by the caller
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
+# and never find one above $W when a case dir is not a repository (a failed git init)
+export GIT_CEILING_DIRECTORIES="$W"
 PASSED=0 FAILED=0 SKIPPED=0 CC_SKIPPED=0
 
 ok() { PASSED=$((PASSED + 1)); echo "PASS $1"; }
@@ -1121,6 +1123,21 @@ if command -v python3 >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
   check "workflow: checkout and build use the dispatched commit after main moved" wf_dispatched
 else
   skip "workflow dispatched-commit check" "python3/git missing"
+fi
+
+# a case dir that is not a repository (git init failed) never resolves to one above $W: the
+# statements at the top of this file run with W under a decoy repository of the test's own
+if have git; then
+  _gc="$W/git-ceiling"; mkdir -p "$_gc/decoy/w/case"
+  git init -q "$_gc/decoy" > /dev/null 2>&1
+  sed -n "/^unset GIT_DIR /p; /^export GIT_CEILING_DIRECTORIES=/p" "$R/tests/run.sh" > "$_gc/top.sh"
+  if (W="$_gc/decoy/w"; . "$_gc/top.sh"; cd "$W/case" && git rev-parse --git-dir) > "$_gc/out" 2>&1; then
+    bad "git: a case dir outside any repository does not resolve to one above the scratch dir" "$(cat "$_gc/out")"
+  else
+    ok "git: a case dir outside any repository does not resolve to one above the scratch dir"
+  fi
+else
+  skip "git: a case dir outside any repository does not resolve to one above the scratch dir" "no git"
 fi
 
 echo "passed $PASSED failed $FAILED skipped $SKIPPED"
