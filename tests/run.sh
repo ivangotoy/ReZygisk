@@ -863,10 +863,19 @@ if have make; then
     minv="$minv $( (cd "$TOP" && make -q BUILD_DIR="$TOP/build" BUILD_TYPE=debug VER_CODE=1 COMMIT_HASH=test MIN_MAGISK_VERSION=27000 "$TOP/build/$st") >> "$C/out" 2>&1; echo $?)"
   done
   expect_eq "make: a minimum root version set on the command line makes the stamps out of date" " 1 1 1" "$minv"
+  # an edited top Makefile (it holds the module recipe) makes the module stamp out of date
+  mk_q 1 "$TOP/build/obj/debug/loader/.done" > /dev/null
+  find "$TOP" -type f -exec touch -t 200001010000 {} +
+  touch -t 200101010000 "$TOP/build/obj/debug/loader/.done" "$TOP/build/obj/debug/zygiskd/.done" "$TOP/build/module-debug.done"
+  expect_eq "make: the module stamp stays up to date for an unchanged top Makefile" 0 "$(mk_q 1 "$TOP/build/module-debug.done")"
+  touch "$TOP/Makefile"
+  expect_eq "make: an edited top Makefile makes the module stamp out of date" 1 "$(mk_q 1 "$TOP/build/module-debug.done")"
 else
   mk_skip "make: the loader, zygiskd and module stamps stay up to date for the same version"
   mk_skip "make: a new version makes the loader, zygiskd and module stamps out of date"
   mk_skip "make: a minimum root version set on the command line makes the stamps out of date"
+  mk_skip "make: the module stamp stays up to date for an unchanged top Makefile"
+  mk_skip "make: an edited top Makefile makes the module stamp out of date"
 fi
 
 echo "== WebUI (node)"
