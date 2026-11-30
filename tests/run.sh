@@ -1063,7 +1063,7 @@ EOF
         (cd "$_b" && env -u WORK -u OUT -u BUILD_UID PATH="$BW/bin:$PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid \
             REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
         # what root wrote as desc, never read through a link (the victim is checked on its own)
-        _desc=$( { [ -L "$_b/.ci-out" ] || [ -L "$_b/.ci-out/desc" ] || cat "$_b/.ci-out/desc"; cat "$_v/dir/desc"; } 2>/dev/null)
+        _desc=$( { [ -L "$_b/.ci-out" ] || [ -L "$_b/.ci-out/desc" ] || [ "$_b/.ci-out/desc" -ef "$_v/file" ] || cat "$_b/.ci-out/desc"; cat "$_v/dir/desc"; } 2>/dev/null)
         _got="rc=$([ "$_rc" = 0 ] && echo 0 || echo 1) victim=$(cat "$_v/file" 2>/dev/null | tr '\n' ' ')desc=$_desc"
         if [ "$4" = ok ]; then _want="rc=0 victim=victim line desc=made-up note"
         else _want="rc=1 victim=victim line desc="; grep -q '^ERROR: .* is not a ' "$_b/out.log" || _got="$_got (no refusal message)"; fi
@@ -1077,6 +1077,8 @@ EOF
     out_case desclink "desc left as a symlink: refused, nothing written through it" 'ln -s "$V/file" "$OUT/desc"' refused
     out_case updesclink "upstream-desc left as a symlink: refused, nothing read through it" 'ln -s "$V/file" "$OUT/upstream-desc"' refused
     out_case outlink ".ci-out replaced by a symlink: refused, nothing written through it" 'mv "$OUT" "$V/dir" && ln -s "$V/dir" "$OUT"' refused
+    out_case deschard "desc left as a hard link: refused, nothing written through it" 'ln "$V/file" "$OUT/desc"' refused
+    out_case updeschard "upstream-desc left as a hard link: refused, nothing read through it" 'ln "$V/file" "$OUT/upstream-desc"' refused
 fi
 
 # the job builds the dispatched commit even when main has moved since: the steps whose run text
