@@ -1063,6 +1063,8 @@ EOF
         if [ "$4" = ok ]; then _want="rc=0 victim=victim line desc=made-up note"
         else _want="rc=1 victim=victim line desc="; grep -q '^ERROR: .* is not a ' "$_b/out.log" || _got="$_got (no refusal message)"; fi
         grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$_b/setpriv.log" || _got="$_got (no kill recorded)"
+        # a desc root wrote behind a replaced .ci-out may be empty: its existence is the write
+        [ ! -e "$_v/dir/desc" ] || _got="$_got (desc written behind the link)"
         [ "$_want" = "$_got" ] || _got="$_got; log: $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
         expect_eq "module-ci.sh build step results: $2" "$_want" "$_got"
     }
