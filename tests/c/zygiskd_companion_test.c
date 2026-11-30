@@ -32,6 +32,32 @@ static void t_entry(int fd) {
 
 int __system_property_get(const char *name, char *value) { (void)name; value[0] = '\0'; return 0; }
 
+/* kill() of the test's own children: a pid <= 0 (no child) would signal the process group or
+   every process of the user; it is never sent, the test ends with 77 */
+static int t_kill(pid_t pid, int sig) {
+  if (pid <= 0) {
+    printf("kill(%d, %d) refused: no child to signal\n", (int)pid, sig);
+
+    _exit(77);
+  }
+
+  return kill(pid, sig);
+}
+#define kill(p, s) t_kill(p, s)
+
+/* fork() of the test's own helpers fails while fail_fork is set (the code under test keeps the real fork) */
+static bool fail_fork = false;
+static pid_t t_fork(void) {
+  if (fail_fork) {
+    errno = EAGAIN;
+
+    return -1;
+  }
+
+  return fork();
+}
+#define fork() t_fork()
+
 static int send_client(int daemon_fd, int *peer) {
   int sv[2];
   if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1) return -1;
@@ -230,5 +256,11 @@ int main(int argc, char **argv) {
 
   if (strcmp(argv[1], "handshake_never_comes") == 0) return test_handshake_never_comes();
   if (strcmp(argv[1], "idle_longer_than_limit") == 0) return test_idle_longer_than_limit();
+  /* no companion started: the case gives up (2) without signalling anything */
+  if (strcmp(argv[1], "idle_fork_fails") == 0) {
+    fail_fork = true;
+
+    return test_idle_longer_than_limit() == 2 ? 0 : 1;
+  }
   return 2;
 }

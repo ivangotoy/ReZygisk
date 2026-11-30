@@ -26,6 +26,19 @@ static int t_connect(int fd, const struct sockaddr *addr, socklen_t len);
 
 #undef connect
 
+/* kill() of the test's own children: a pid <= 0 (no child) would signal the process group or
+   every process of the user; it is never sent, the test ends with 77 */
+static int t_kill(pid_t pid, int sig) {
+  if (pid <= 0) {
+    printf("kill(%d, %d) refused: no child to signal\n", (int)pid, sig);
+
+    _exit(77);
+  }
+
+  return kill(pid, sig);
+}
+#define kill(p, s) t_kill(p, s)
+
 #ifndef ZYGISKD_PEER_TIMEOUT_MS
 #define ZYGISKD_PEER_TIMEOUT_MS 10000
 #endif
@@ -225,6 +238,13 @@ int main(int argc, char **argv) {
   signal(SIGPIPE, SIG_IGN);
 
   if (strcmp(argv[1], "silent_peer") == 0) return request(PEER_SILENT);
+  /* a peer that never started (start_peer gave -1 or 0) is not signalled */
+  if (strcmp(argv[1], "stop_peer_never_started") == 0) {
+    stop_peer(-1);
+    stop_peer(0);
+
+    return 0;
+  }
   if (strcmp(argv[1], "first_field_then_silent") == 0) return test_first_field_then_silent();
   if (strcmp(argv[1], "companion_fd_untimed") == 0) return test_companion_fd_untimed();
   if (strcmp(argv[1], "backlog_full") == 0) return test_backlog_full();

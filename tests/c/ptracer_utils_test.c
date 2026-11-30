@@ -264,6 +264,14 @@ static int test_fork_ok(void) {
   return ret > 0 && c == 'g' ? 0 : 1;
 }
 
+/* a write into the made-up tracee goes to the stand-in: pid 1234 and an address no
+   process can map (below vm.mmap_min_addr) never reach a real process */
+static int test_made_up_write_stays_local(void) {
+  char buf[4] = "abc";
+
+  return write_proc(1234, 0x10, buf, sizeof(buf)) == (ssize_t)sizeof(buf) ? 0 : 1;
+}
+
 /* SIGCHLD ignored (a disposition inherited across exec): the kernel reaps
    the intermediate child itself and waitpid() fails with ECHILD after a
    successful double fork; the caller must still get a pid, not -1 */
@@ -279,6 +287,7 @@ int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
 
   if (strcmp(argv[1], "fork_ok") == 0) return test_fork_ok();
+  if (strcmp(argv[1], "made_up_write_stays_local") == 0) return test_made_up_write_stays_local();
   if (strcmp(argv[1], "fork_ok_sigchld_ignored") == 0) return test_fork_ok_sigchld_ignored();
   if (strcmp(argv[1], "second_fork_fails") == 0) return test_second_fork_fails();
 

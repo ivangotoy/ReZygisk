@@ -520,6 +520,7 @@ c_test zygiskd_common uid_from_pkg_missing "zygiskd uid_from_pkg: missing packag
 
 c_build zygiskd_daemon "$R/tests/c/zygiskd_daemon_test.c" "$R/zygiskd/src/utils.c"
 c_test zygiskd_daemon survives_empty_client "zygiskd: a client leaving without a request does not stop the daemon"
+c_test zygiskd_daemon start_daemon_fork_fails "test harness: a daemon that could not be forked is never signalled (no kill of pid -1)"
 c_test zygiskd_daemon accept_econnaborted "zygiskd: accept() ECONNABORTED does not stop the daemon"
 c_test zygiskd_daemon accept_eintr "zygiskd: accept() EINTR does not stop the daemon"
 c_test zygiskd_daemon accept_emfile_exits "zygiskd: accept() EMFILE still ends the daemon (no fd is freed while it retries)"
@@ -541,6 +542,7 @@ c_test zygiskd_daemon_timeout gone_client_process_flags "zygiskd: a flags reques
 c_build zygiskd_companion "$R/tests/c/zygiskd_companion_test.c" "$R/zygiskd/src/utils.c"
 c_test zygiskd_companion survives_gone_client "zygiskd companion: a client gone before its ack does not end the companion"
 c_test zygiskd_companion channel_cloexec "zygiskd companion: programs a module companion starts do not inherit its channel to zygiskd"
+c_test zygiskd_companion idle_fork_fails "test harness: a companion that could not be forked is never signalled (no kill of pid -1)"
 c_build zygiskd_companion_timeout "$R/tests/c/zygiskd_companion_test.c" "$R/zygiskd/src/utils.c" -DZYGISKD_PEER_TIMEOUT_MS=200
 c_test zygiskd_companion_timeout handshake_never_comes "zygiskd companion: a handshake that never comes ends the companion in time"
 c_test zygiskd_companion_timeout idle_longer_than_limit "zygiskd companion: idling longer than the limit still serves the next client"
@@ -626,6 +628,7 @@ c_test ptracer_main ctl_without_command "zygisk-ptrace ctl: missing command prin
 
 c_build ptracer_utils "$R/tests/c/ptracer_utils_test.c"
 c_test ptracer_utils fork_ok "zygisk-ptrace fork_dont_care: grandchild gets 0, caller a pid"
+c_test ptracer_utils made_up_write_stays_local "test harness: writes into the made-up tracee never reach a real process"
 c_test ptracer_utils fork_ok_sigchld_ignored "zygisk-ptrace fork_dont_care: SIGCHLD ignored still gives the caller a pid"
 c_test ptracer_utils second_fork_fails "zygisk-ptrace fork_dont_care: failed second fork returns -1 to the caller only"
 
@@ -699,6 +702,7 @@ c_test loader_timeout backlog_full "loader: connect() to a zygiskd that never ac
 c_test loader_timeout companion_fd_untimed "loader: the companion fd handed to a module carries no timeout"
 c_test loader_timeout nonblocking_pipe_retries "loader: read_loop still retries EAGAIN on a non-blocking pipe"
 c_test loader_timeout untimed_socket_waits "loader: read_loop still waits on a socket without a timeout"
+c_test loader_timeout stop_peer_never_started "test harness: a stand-in zygiskd that never started is never signalled (no kill of pid -1 or 0)"
 
 c_build loader_daemon "$R/tests/c/loader_daemon_test.c" "$R/loader/src/common/socket_utils.c"
 c_test loader_daemon get_info_daemon_down "loader rezygiskd_get_info: daemon down leaves an empty, freeable info"
@@ -1156,6 +1160,18 @@ if have git; then
   fi
 else
   skip "git: a case dir outside any repository does not resolve to one above the scratch dir" "no git"
+fi
+
+# the git calls of this file use the case's own repository also when the caller set GIT_DIR:
+# the unset at the top of this file runs with GIT_DIR naming a decoy repository under $W
+if have git; then
+  _gd="$W/git-dir"; mkdir -p "$_gd/case"
+  git init -q --bare "$_gd/decoy.git" > /dev/null 2>&1
+  sed -n "/^unset GIT_DIR /p" "$R/tests/run.sh" > "$_gd/top.sh"
+  _got=$(export GIT_DIR="$_gd/decoy.git"; . "$_gd/top.sh"; cd "$_gd/case" && git init -q && git rev-parse --absolute-git-dir 2>&1)
+  expect_eq "git: a GIT_DIR set by the caller is not used" "$_gd/case/.git" "$_got"
+else
+  skip "git: a GIT_DIR set by the caller is not used" "no git"
 fi
 
 echo "passed $PASSED failed $FAILED skipped $SKIPPED"

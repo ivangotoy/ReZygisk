@@ -49,6 +49,32 @@ int unix_listener_from_path(const char *restrict path);
 #undef access
 #undef open
 
+/* kill() of the test's own children: a pid <= 0 (no child) would signal the process group or
+   every process of the user; it is never sent, the test ends with 77 */
+static int t_kill(pid_t pid, int sig) {
+  if (pid <= 0) {
+    printf("kill(%d, %d) refused: no child to signal\n", (int)pid, sig);
+
+    _exit(77);
+  }
+
+  return kill(pid, sig);
+}
+#define kill(p, s) t_kill(p, s)
+
+/* fork() of the test's own helpers fails while fail_fork is set (the code under test keeps the real fork) */
+static bool fail_fork = false;
+static pid_t t_fork(void) {
+  if (fail_fork) {
+    errno = EAGAIN;
+
+    return -1;
+  }
+
+  return fork();
+}
+#define fork() t_fork()
+
 static const char *t_map(const char *path, char *buf, size_t size) {
   const char *prefix = "/data/adb/modules";
   if (strncmp(path, prefix, strlen(prefix)) != 0) return path;
@@ -663,6 +689,24 @@ int main(int argc, char **argv) {
 
   if (strcmp(argv[1], "companion_inherits_no_fds") == 0) return companion_inherits_no_fds();
   if (strcmp(argv[1], "survives_empty_client") == 0) return test_survives_empty_client();
+  /* a daemon that could not be forked: the case ends with 2, nothing is signalled (77) */
+  if (strcmp(argv[1], "start_daemon_fork_fails") == 0) {
+    pid_t c = fork();
+    if (c == -1) return 2;
+    if (c == 0) {
+      fail_fork = true;
+
+      _exit(accept_error(ECONNABORTED, true));
+    }
+
+    int status = 0;
+    if (waitpid(c, &status, 0) != c) return 2;
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 2) return 0;
+
+    printf("child status 0x%x\n", status);
+
+    return 1;
+  }
   if (strcmp(argv[1], "accept_econnaborted") == 0) return accept_error(ECONNABORTED, true);
   if (strcmp(argv[1], "accept_eintr") == 0) return accept_error(EINTR, true);
   if (strcmp(argv[1], "accept_emfile_exits") == 0) return accept_error(EMFILE, false);
