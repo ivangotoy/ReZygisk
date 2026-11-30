@@ -193,6 +193,16 @@ expect_eq "post-fs-data: Magisk Zygisk enabled touches nothing" "" "$(cat "$L")"
 n=0; while [ ! -e "$C/launched" ] && [ "$n" -lt 10 ]; do sleep 0.1 2>/dev/null || sleep 1; n=$((n + 1)); done
 check "post-fs-data: Magisk Zygisk enabled starts no monitor" test ! -e "$C/launched"
 
+# the status an earlier boot wrote is not left next to the note service.sh adds; without the
+# copy the branch still exits 0
+pfd_case pfdzygiskprop
+run_pfd ZYGISK_ENABLED=1 TEST_ABILIST=arm64-v8a
+check "post-fs-data: Magisk Zygisk enabled restores module.prop from module.prop.bak" cmp -s "$M/module.prop.bak" "$M/module.prop"
+pfd_case pfdzygisknobak
+rm -f "$M/module.prop.bak"
+run_pfd ZYGISK_ENABLED=1 TEST_ABILIST=arm64-v8a
+expect_eq "post-fs-data: Magisk Zygisk enabled without module.prop.bak exits 0" 0 "$?"
+
 pfd_case pfdmagisk
 for m in enabled disabled nozygisk; do
   mkdir -p "$C/modules/$m"
