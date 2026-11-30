@@ -228,10 +228,14 @@ async function initializePage(pageId, pageSpecificContent, shouldApplyHTMLChange
   const module = await importPageJS(pageId)
 
   if (!sufferedUpdate.includes(pageId)) {
-    pageSpecificContent.innerHTML = await hotReloadStrings(pageSpecificContent.innerHTML, pageId)
-    if (shouldApplyHTMLChanges) applyHTMLChanges(pageSpecificContent, pageId)
+    /* INFO: Only a page shown before has strings and dynamic elements to update: a page shown
+               for the first time gets them below (running both at once filled its lists twice) */
+    if (loadedPageView.includes(pageId)) {
+      pageSpecificContent.innerHTML = await hotReloadStrings(pageSpecificContent.innerHTML, pageId)
+      if (shouldApplyHTMLChanges) applyHTMLChanges(pageSpecificContent, pageId)
 
-    module.onceViewAfterUpdate()
+      module.onceViewAfterUpdate()
+    }
 
     sufferedUpdate.push(pageId)
   }

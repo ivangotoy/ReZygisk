@@ -180,6 +180,37 @@ switch (testCase) {
     if (JSON.stringify(shown) !== JSON.stringify(want)) fail(`shown:    ${JSON.stringify(shown)}\nexpected: ${JSON.stringify(want)}`)
     break
   }
+  case 'first_view_after_switch_once': {
+    // initializePage cut from the real pageLoader.js: Modules shown for the first time after a
+    // language switch lists each module once (its update and first-view renders both filled
+    // the list); a page already shown still gets its update exactly once
+    const src = readFileSync(join(web, 'js', 'pages', 'pageLoader.js'), 'utf8')
+    const a = src.indexOf('async function initializePage')
+    const b = src.indexOf('\nfunction unuseHTML', a)
+    if (a === -1 || b === -1) fail('initializePage not found in pageLoader.js')
+    const make = new Function('importPageJS', 'sufferedUpdate', 'loadedPageView', 'hotReloadStrings', 'solveStrings', 'applyHTMLChanges',
+      `${src.slice(a, b)}\nreturn initializePage`)
+    const same = async (html) => html
+    stateJson = JSON.stringify({ rezygiskd: { 64: { modules: ['example_a', 'example_b'] } } })
+    moduleNamesStdout = 'N:Example A\nN:Example B\n'
+    const modules = await import(pathToFileURL(join(web, 'js', 'pages', 'modules', 'index.js')))
+    // after setLanguage: no page has had its update; Modules never shown
+    const first = make(async () => modules, [], [], same, same, () => {})
+    await first('modules', { innerHTML: '' })
+    await settle()
+    await settle()
+    const html = elements.modules_list ? elements.modules_list.innerHTML : ''
+    const cards = (html.match(/class="dim card"/g) || []).length
+    if (cards !== 2) fail(`first view after a language switch: ${cards} module cards for 2 modules`)
+
+    // control: a page already shown gets onceViewAfterUpdate once
+    const calls = { update: 0, first: 0 }
+    const page = { onceViewAfterUpdate: () => { calls.update++ }, loadOnceView: () => { calls.first++ }, load: () => {} }
+    const again = make(async () => page, [], ['modules'], same, same, () => {})
+    await again('modules', { innerHTML: '' })
+    if (calls.update !== 1 || calls.first !== 0) fail(`page shown before: ${calls.update} update(s), ${calls.first} first view(s)`)
+    break
+  }
   case 'module_names_escaped': {
     stateJson = JSON.stringify({ rezygiskd: { 64: { modules: ['example_module'] } } })
     moduleNamesStdout = `N:<img src=x onerror="ksu.exec('reboot')"> & Example\n`

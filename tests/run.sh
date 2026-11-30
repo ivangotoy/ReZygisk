@@ -896,6 +896,7 @@ node_test language_switch_retranslates "WebUI: a page re-translated after a lang
 node_test settings_reload_listeners_once "WebUI: after a language pick reloads the settings page, one tap on a switch flips it once"
 node_test language_list_cards "WebUI: the language list shows one card per readable language, none for a trailing newline or a broken file"
 node_test language_list_empty "WebUI: an empty language list is reported and shows no card"
+node_test first_view_after_switch_once "WebUI: the modules page first opened after a language switch lists each module once"
 node_test module_names_escaped "WebUI: module names are shown as text, not parsed as HTML"
 node_test modules_state_unreadable "WebUI: the modules page survives an unreadable state.json"
 node_test modules_names_unreadable "WebUI: the modules page lists modules when their names cannot be read"
