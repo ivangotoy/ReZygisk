@@ -18,11 +18,35 @@ static int t_connect(int fd, const struct sockaddr *addr, socklen_t len);
 static FILE *t_fopen(const char *path, const char *mode);
 #define connect(fd, a, l) t_connect(fd, a, l)
 #define fopen(p, m) t_fopen(p, m)
+/* malloc() of daemon.c: the size of each request is recorded */
+static size_t malloc_sizes[16];
+static int malloc_calls = 0;
+static void *t_malloc(size_t size) {
+  if (malloc_calls < 16) malloc_sizes[malloc_calls] = size;
+  malloc_calls++;
+
+  return malloc(size);
+}
+#define malloc(n) t_malloc(n)
+/* calloc() of daemon.c: requests for a pointer list (count, element size) are recorded */
+static int list_requests = 0;
+static size_t list_count = 0;
+static void *t_calloc(size_t count, size_t size) {
+  if (size == sizeof(char *)) {
+    list_requests++;
+    list_count = count;
+  }
+
+  return calloc(count, size);
+}
+#define calloc(n, s) t_calloc(n, s)
 
 #include "../../loader/src/common/daemon.c"
 
 #undef connect
 #undef fopen
+#undef malloc
+#undef calloc
 
 static int t_connect(int fd, const struct sockaddr *addr, socklen_t len) {
   if (!fake_daemon) return connect(fd, addr, len);
@@ -130,6 +154,68 @@ static int get_info_name_at_eof(size_t name_len) {
   return result;
 }
 
+/* a stand-in ReZygiskd announcing more modules than pointers fit in memory: the module list
+   is never allocated smaller than that count needs (count * sizeof(char *) wrapping) */
+static int huge_module_count(bool info_request) {
+  const char *dir = getenv("TEST_DIR");
+  if (dir == NULL) return 2;
+  mkdir(dir, 0700);
+  if (chdir(dir) == -1) return 2;
+  mkdir("rz", 0700);
+
+  const size_t count = SIZE_MAX / sizeof(char *) + 3;
+  const char *sock = "rz/" SOCKET_FILE_NAME;
+  unlink(sock);
+  int srv = socket(AF_UNIX, SOCK_STREAM, 0);
+  struct sockaddr_un addr = { .sun_family = AF_UNIX };
+  snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock);
+  if (srv == -1 || bind(srv, (struct sockaddr *)&addr, sizeof(addr)) == -1 || listen(srv, 1) == -1) return 2;
+
+  pid_t pid = fork();
+  if (pid == -1) return 2;
+  if (pid == 0) {
+    alarm(5);
+    int c = accept(srv, NULL, NULL);
+    uint8_t action = 0;
+    if (c == -1 || read(c, &action, 1) != 1) _exit(1);
+    if (info_request) {
+      uint32_t flags = 1 << 30, dpid = 1234;
+      write(c, &flags, 4); write(c, &dpid, 4);
+    }
+    write(c, &count, sizeof(count));
+    close(c);
+    _exit(0);
+  }
+  close(srv);
+
+  fake_daemon = true;
+  bool listed = false, reached = true;
+  if (info_request) {
+    struct rezygisk_info info;
+    rezygiskd_get_info(&info);
+    listed = info.modules.modules_count != 0 || info.modules.modules != NULL;
+    reached = info.running;
+    free_rezygisk_info(&info);
+  } else {
+    struct zygisk_modules ms;
+    listed = rezygiskd_read_modules(&ms);
+    if (listed) free_modules(&ms);
+  }
+  fake_daemon = false;
+  int status = 0;
+  waitpid(pid, &status, 0);
+
+  /* the count reached the allocator whole, once, and nothing smaller was taken for it */
+  int result = !listed && reached && WIFEXITED(status) && WEXITSTATUS(status) == 0 && list_requests == 1 && list_count == count ? 0 : 1;
+  for (int i = 0; i < malloc_calls && i < 16; i++) {
+    if (malloc_sizes[i] / sizeof(char *) < count) result = 1;
+  }
+  if (result) printf("list returned: %d, daemon reached: %d, %d list request(s) for %zu, %d malloc(s), first of %zu bytes, for %zu modules\n",
+                     listed, reached, list_requests, list_count, malloc_calls, malloc_calls ? malloc_sizes[0] : 0, count);
+
+  return result;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
@@ -138,6 +224,8 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "get_info_daemon_down") == 0) return test_get_info_daemon_down();
   if (strcmp(argv[1], "get_info_name_at_eof") == 0) return get_info_name_at_eof(strlen("Example Module"));
   if (strcmp(argv[1], "get_info_name_too_long") == 0) return get_info_name_at_eof(1100);
+  if (strcmp(argv[1], "read_modules_huge_count") == 0) return huge_module_count(false);
+  if (strcmp(argv[1], "get_info_huge_count") == 0) return huge_module_count(true);
 
   return 2;
 }
