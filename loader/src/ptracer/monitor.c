@@ -1128,7 +1128,10 @@ static void append_truncated(char *section, size_t size, const char *text) {
 }
 
 static bool prepare_environment() {
-  FILE *orig_prop = fopen("/data/adb/modules/rezygisk/module.prop", "r");
+  /* INFO: The installed text: module.prop keeps the status of an earlier monitor run until
+             post-fs-data.sh restores it from this copy at boot */
+  FILE *orig_prop = fopen("/data/adb/modules/rezygisk/module.prop.bak", "r");
+  if (orig_prop == NULL) orig_prop = fopen("/data/adb/modules/rezygisk/module.prop", "r");
   if (orig_prop == NULL) {
     PLOGE("failed to open orig prop");
 

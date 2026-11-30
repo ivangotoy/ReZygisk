@@ -596,6 +596,7 @@ c_test monitor sections_bounded "monitor: oversized module.prop stays inside the
 c_test monitor sections_exact_fit "monitor: lines after the description filling the buffer are never cut"
 c_test monitor pre_section_keeps_key "monitor: lines before the description never push out the description= key"
 c_test monitor prop_rewrite_exact "monitor: status rewrite changes only the description, keeps updateJson and mode"
+c_test monitor restart_one_status "monitor: a monitor started again without a reboot writes one status, not one more in front of the old"
 c_test monitor prop_write_failure_keeps_old "monitor: failed module.prop write leaves the old file intact"
 c_test monitor status_text_bounded "monitor: long daemon error text stays inside the status text"
 c_test monitor epoll_fd_cloexec "monitor: the epoll fd is closed on exec (not inherited by ReZygiskd and the tracers)"

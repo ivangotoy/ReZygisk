@@ -368,6 +368,10 @@ static int write_prop(const char *content) {
   if (dir == NULL) return -1;
   mkdir(dir, 0700);
   snprintf(prop_path, sizeof(prop_path), "%s/module.prop", dir);
+  /* the installed copy is written only by the case that needs it: none is left for the others */
+  char bak[PATH_MAX];
+  snprintf(bak, sizeof(bak), "%s/module.prop.bak", dir);
+  unlink(bak);
   snprintf(state_path, sizeof(state_path), "%s/rz", dir);
   mkdir(state_path, 0700);
   snprintf(state_path, sizeof(state_path), "%s/rz/state.json", dir);
@@ -477,6 +481,39 @@ static int test_prop_rewrite_exact(void) {
 
 /* a write that fails part way (file size limit, like a full disk) must
    leave the old module.prop as it was */
+/* a monitor started again without a reboot: module.prop still holds the status of the first
+   run; the new status replaces it (built from the installed module.prop.bak), it is not
+   added in front of it */
+static int test_restart_one_status(void) {
+  if (write_prop("id=rezygisk\ndescription=[Monitor: \u274c, ReZygisk 64-bit: \u2705] Standalone implementation of Zygisk.\n"
+                 "updateJson=https://example.invalid/update.json\n") == -1) return 2;
+  char bak[PATH_MAX];
+  snprintf(bak, sizeof(bak), "%s/module.prop.bak", getenv("TEST_DIR"));
+  FILE *f = (fopen)(bak, "w");
+  if (f == NULL) return 2;
+  fputs("id=rezygisk\ndescription=Standalone implementation of Zygisk.\nupdateJson=https://example.invalid/update.json\n", f);
+  if ((fclose)(f) != 0) return 2;
+
+  if (!prepare_environment()) return 2;
+  tracing_state = TRACING;
+  status64.supported = true;
+  status64.daemon_running = true;
+  status64.zygote_injected = true;
+  if (!update_status(NULL)) return 2;
+
+  char got[4096];
+  if (read_file(prop_path, got, sizeof(got)) == -1) return 2;
+  unlink(bak);
+
+  const char *want = "id=rezygisk\ndescription=[Monitor: \u2705, ReZygisk 64-bit: \u2705] Standalone implementation of Zygisk.\n"
+                     "updateJson=https://example.invalid/update.json\n";
+  if (strcmp(got, want) == 0) return 0;
+
+  printf("module.prop:\n%s\n", got);
+
+  return 1;
+}
+
 static int test_prop_write_failure_keeps_old(void) {
   if (write_prop(PROP_FIXTURE) == -1) return 2;
 
@@ -1432,6 +1469,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "sections_exact_fit") == 0) return test_sections_exact_fit();
   if (strcmp(argv[1], "pre_section_keeps_key") == 0) return test_pre_section_keeps_key();
   if (strcmp(argv[1], "prop_rewrite_exact") == 0) return test_prop_rewrite_exact();
+  if (strcmp(argv[1], "restart_one_status") == 0) return test_restart_one_status();
   if (strcmp(argv[1], "prop_write_failure_keeps_old") == 0) return test_prop_write_failure_keeps_old();
   if (strcmp(argv[1], "status_text_bounded") == 0) return test_status_text_bounded();
   if (strcmp(argv[1], "epoll_fd_cloexec") == 0) return test_epoll_fd_cloexec();
