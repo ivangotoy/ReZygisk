@@ -1021,6 +1021,38 @@ EOF
     }
     build_step ok
     build_step failed
+
+    # After the build, root reads .ci-out/upstream-desc and writes .ci-out/desc, which the build user
+    # owned: a link it leaves there (or .ci-out replaced by a link) must not turn them into root's read
+    # or write of a file elsewhere. build() plants the link to a victim outside the work tree; the
+    # step must fail, leave the victim as it was and copy none of it into desc.
+    # out_case <id> <name> <statements run by build() after it wrote module.zip> <ok|refused>
+    out_case() {
+        _b="$BW/out-$1"; _v="$BW/victim-$1"; mkdir -p "$_b/.forgejo" "$_v"
+        printf 'victim line\n' > "$_v/file"
+        cp "$R/.forgejo/module-ci.sh" "$_b/.forgejo/"
+        printf 'V="%s"\nbuild() { echo zip > "$OUT/module.zip"; %s; }\n' "$_v" "$3" > "$_b/.forgejo/module-ci.conf"
+        (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
+        : > "$_b/setpriv.log"
+        if [ "$(PATH="$BW/bin:$PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
+            bad "build step results $2: setpriv stub not first on PATH, not run"; return
+        fi
+        _rc=0
+        (cd "$_b" && env -u WORK -u OUT -u BUILD_UID PATH="$BW/bin:$PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid \
+            REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
+        # what root wrote as desc, never read through a link (the victim is checked on its own)
+        _desc=$( { [ -L "$_b/.ci-out" ] || [ -L "$_b/.ci-out/desc" ] || cat "$_b/.ci-out/desc"; cat "$_v/dir/desc"; } 2>/dev/null)
+        _got="rc=$([ "$_rc" = 0 ] && echo 0 || echo 1) victim=$(cat "$_v/file" 2>/dev/null | tr '\n' ' ')desc=$_desc"
+        if [ "$4" = ok ]; then _want="rc=0 victim=victim line desc=made-up note"
+        else _want="rc=1 victim=victim line desc="; grep -q '^ERROR: .* is not a ' "$_b/out.log" || _got="$_got (no refusal message)"; fi
+        grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$_b/setpriv.log" || _got="$_got (no kill recorded)"
+        [ "$_want" = "$_got" ] || _got="$_got; log: $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
+        expect_eq "module-ci.sh build step results: $2" "$_want" "$_got"
+    }
+    out_case plain "a regular upstream-desc is used" 'echo "made-up note" > "$OUT/upstream-desc"' ok
+    out_case desclink "desc left as a symlink: refused, nothing written through it" 'ln -s "$V/file" "$OUT/desc"' refused
+    out_case updesclink "upstream-desc left as a symlink: refused, nothing read through it" 'ln -s "$V/file" "$OUT/upstream-desc"' refused
+    out_case outlink ".ci-out replaced by a symlink: refused, nothing written through it" 'mv "$OUT" "$V/dir" && ln -s "$V/dir" "$OUT"' refused
 fi
 
 # the job builds the dispatched commit even when main has moved since: the steps whose run text
