@@ -934,6 +934,17 @@ else
   mk_skip "make: an edited top Makefile makes the module stamp out of date"
 fi
 
+# the module id is fixed: the scripts and the daemon use /data/adb/modules/rezygisk only, so an
+# id set in the environment does not reach the build
+if have make; then
+  new_case mk-module-id
+  cp "$R/common.mk" "$C/common.mk"
+  printf 'include common.mk\nall:\n\t@echo $(MODULE_ID)\n' > "$C/Makefile"
+  expect_eq "make: MODULE_ID set in the environment does not change the module id" rezygisk "$(cd "$C" && MODULE_ID=other make -s 2>&1)"
+else
+  mk_skip "make: MODULE_ID set in the environment does not change the module id"
+fi
+
 echo "== WebUI (node)"
 # tests/webui/webui_test.mjs imports the real webroot/js files with
 # browser and KernelSU stand-ins
