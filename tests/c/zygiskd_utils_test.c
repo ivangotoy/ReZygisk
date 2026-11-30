@@ -402,6 +402,38 @@ static int test_datagram_queue_full(void) {
   return 1;
 }
 
+/* mountinfo writes a space, tab, newline or backslash in a path as \ooo (proc(5)): umount2
+   gets the path back, decoded once (an escaped backslash followed by digits stays as it is) */
+static int test_umount_escaped_target(void) {
+  if (make_test_dir() == -1) return 2;
+
+  snprintf(mountinfo_path, sizeof(mountinfo_path), "%s/mountinfo", getenv("TEST_DIR"));
+  FILE *f = (fopen)(mountinfo_path, "w");
+  if (f == NULL) return 2;
+  fprintf(f, "20 1 0:18 / / rw,relatime shared:1 - ext4 /dev/root rw\n");
+  fprintf(f, "37 20 0:21 /adb/modules/example/system/media/a\\040b\\134040c /system/media/a\\040b\\134040c rw shared:3 - ext4 /dev/block/dm-9 rw\n");
+  (fclose)(f);
+
+  char log[PATH_MAX];
+  snprintf(log, sizeof(log), "%s/umounts", getenv("TEST_DIR"));
+  unlink(log);
+
+  if (!umount_root((struct root_impl){ .impl = Magisk, .variant = 0 })) return 2;
+
+  char got[256] = { 0 };
+  f = (fopen)(log, "r");
+  if (f == NULL) return 2;
+  size_t n = fread(got, 1, sizeof(got) - 1, f);
+  (fclose)(f);
+  got[n] = '\0';
+
+  if (strcmp(got, "/system/media/a b\\040c\n") == 0) return 0;
+
+  printf("umount2 got: %s", got);
+
+  return 1;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
@@ -412,6 +444,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "current_attr_bounds") == 0) return test_current_attr_bounds();
   if (strcmp(argv[1], "sockcreate_no_leak") == 0) return test_sockcreate_no_leak();
   if (strcmp(argv[1], "clean_ns_unshare_fails") == 0) return test_clean_ns_unshare_fails();
+  if (strcmp(argv[1], "umount_escaped_target") == 0) return test_umount_escaped_target();
   if (strcmp(argv[1], "clean_ns_helper_hangs") == 0) return test_clean_ns_helper_hangs();
   if (strcmp(argv[1], "datagram_queue_full") == 0) return test_datagram_queue_full();
   if (strcmp(argv[1], "exec_output") == 0) return exec_timeout("echo hello", true, "hello");

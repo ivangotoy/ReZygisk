@@ -620,6 +620,22 @@ void free_mounts(struct mountinfos *restrict mounts) {
   free(mounts->mounts);
 }
 
+/* INFO: mountinfo writes a space, tab, newline or backslash in a path as \ooo (proc(5)).
+           One pass gives the path back: a decoded backslash is not decoded again. */
+static void unescape_mount_path(char *path) {
+  char *out = path;
+  const char *in = path;
+  while (*in) {
+    if (in[0] == '\\' && in[1] >= '0' && in[1] <= '3' && in[2] >= '0' && in[2] <= '7' && in[3] >= '0' && in[3] <= '7') {
+      *out++ = (char)(((in[1] - '0') << 6) | ((in[2] - '0') << 3) | (in[3] - '0'));
+      in += 4;
+    } else {
+      *out++ = *in++;
+    }
+  }
+  *out = '\0';
+}
+
 bool parse_mountinfo(const char *restrict pid, struct mountinfos *restrict mounts) {
   char path[PATH_MAX];
   snprintf(path, PATH_MAX, "/proc/%s/mountinfo", pid);
@@ -700,6 +716,8 @@ bool parse_mountinfo(const char *restrict pid, struct mountinfos *restrict mount
 
       goto cleanup_root;
     }
+    /* INFO: The path umount2 gets */
+    unescape_mount_path(mounts->mounts[i].target);
     mounts->mounts[i].vfs_option = strndup(line + vfs_option_start, (size_t)(vfs_option_end - vfs_option_start));
     if (mounts->mounts[i].vfs_option == NULL) {
       LOGE("Failed to allocate memory for vfs_option");
