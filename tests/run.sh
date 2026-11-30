@@ -416,6 +416,11 @@ cust_case crecovery
 run_cust
 expect_abort "customize: recovery install refused" "! Install from recovery is not supported"
 
+# Magisk's installer in recovery sets BOOTMODE=false (update-binary runs $BOOTMODE as a command)
+cust_case crecoveryfalse
+run_cust BOOTMODE=false MAGISK_VER_CODE=26402
+expect_abort "customize: recovery install with BOOTMODE=false refused" "! Install from recovery is not supported"
+
 cust_case cksuold
 run_cust BOOTMODE=true KSU=true KSU_KERNEL_VER_CODE=10939 KSU_VER_CODE=11425
 expect_abort "customize: old KernelSU refused" "! KernelSU version is too old!"

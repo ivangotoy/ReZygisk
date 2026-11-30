@@ -7,7 +7,7 @@ MIN_KSUD_VERSION=@MIN_KSUD_VERSION@
 MIN_MAGISK_VERSION=@MIN_MAGISK_VERSION@
 MIN_APATCH_VERSION=@MIN_APATCH_VERSION@
 
-if [ "$BOOTMODE" ] && [ "$KSU" ]; then
+if [ "${BOOTMODE:-false}" != false ] && [ "$KSU" ]; then
   ui_print "- Installing from KernelSU app"
   ui_print "- KernelSU version: $KSU_KERNEL_VER_CODE (kernel) + $KSU_VER_CODE (ksud)"
   if ! [ "$KSU_KERNEL_VER_CODE" ] || [ "$KSU_KERNEL_VER_CODE" -lt "$MIN_KSU_VERSION" ]; then
@@ -28,7 +28,7 @@ if [ "$BOOTMODE" ] && [ "$KSU" ]; then
     ui_print "! Please uninstall Magisk before installing ReZygisk"
     abort    "*********************************************************"
   fi
-  elif [ "$BOOTMODE" ] && [ "$APATCH" ]; then
+  elif [ "${BOOTMODE:-false}" != false ] && [ "$APATCH" ]; then
     ui_print "- Installing from APatch app"
     if ! [ "$APATCH_VER_CODE" ] || [ "$APATCH_VER_CODE" -lt "$MIN_APATCH_VERSION" ]; then
       ui_print "*********************************************************"
@@ -36,7 +36,7 @@ if [ "$BOOTMODE" ] && [ "$KSU" ]; then
       ui_print "! Please update APatch to latest version"
       abort    "*********************************************************"
     fi
-elif [ "$BOOTMODE" ] && [ "$MAGISK_VER_CODE" ]; then
+elif [ "${BOOTMODE:-false}" != false ] && [ "$MAGISK_VER_CODE" ]; then
   ui_print "- Installing from Magisk app"
   if [ "$MAGISK_VER_CODE" -lt "$MIN_MAGISK_VERSION" ]; then
     ui_print "*********************************************************"
