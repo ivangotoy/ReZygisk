@@ -76,6 +76,9 @@ static void *t_malloc(size_t size);
 static bool detach_with_sigstop = false;
 static int plain_detaches = 0;
 static long last_detach_sig = -1;
+/* PTRACE_CONT: how often, and the signal of the last one */
+static int conts = 0;
+static long last_cont_sig = -1;
 
 static ssize_t t_sendto(int fd, const void *buf, size_t len, int flags, const struct sockaddr *addr, socklen_t alen) {
   (void)alen;
@@ -87,6 +90,15 @@ static ssize_t t_sendto(int fd, const void *buf, size_t len, int flags, const st
 }
 
 static long t_ptrace(int request, ...) {
+  if (request == PTRACE_CONT) {
+    va_list ap;
+    va_start(ap, request);
+    (void)va_arg(ap, pid_t);
+    (void)va_arg(ap, void *);
+    last_cont_sig = (long)va_arg(ap, void *);
+    va_end(ap);
+    conts++;
+  }
   if (request == PTRACE_DETACH) {
     va_list ap;
     va_start(ap, request);
@@ -845,6 +857,48 @@ static int test_daemon_exit_updates_status(void) {
   return 1;
 }
 
+/* ReZygiskd exited long ago and an init child now has its pid: that child's first stop is
+   resumed and tracked like any new process, not taken for the daemon exiting again */
+static int test_dead_daemon_pid_reused(void) {
+  if (write_prop(PROP_FIXTURE) == -1) return 2;
+
+  pid_t pid = fork();
+  if (pid == -1) return 2;
+  if (pid == 0) {
+    alarm(10);
+    if (!prepare_environment()) _exit(2);
+    if (!sigchld_listener_init()) _exit(2);
+
+    tracing_state = TRACING;
+    status64.supported = true;
+    status64.daemon_running = false;
+    status64.daemon_pid = 4242;
+
+    exited_pid = 4242;
+    exited_status = ((SIGTRAP | (PTRACE_EVENT_STOP << 8)) << 8) | 0x7f;
+    echild_mode = true;
+    kill(getpid(), SIGCHLD);
+
+    sigchld_listener_callback();
+
+    if (conts != 1 || sigchld_process_count != 1 || sigchld_process[0] != 4242) {
+      printf("%d resume(s), %zu tracked\n", conts, sigchld_process_count);
+
+      _exit(1);
+    }
+
+    _exit(0);
+  }
+
+  int status = 0;
+  if (waitpid(pid, &status, 0) != pid) return 2;
+  if (WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
+
+  printf("child status 0x%x\n", status);
+
+  return 1;
+}
+
 /* an automatic stop (e.g. "Zygote crashed") must show up in module.prop
    once tracing of init has stopped */
 static int test_auto_stop_updates_status(void) {
@@ -1292,6 +1346,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "state_json_write_failure_keeps_old") == 0) return test_state_json_write_failure_keeps_old();
   if (strcmp(argv[1], "sigchld_echild_tracing") == 0) return test_sigchld_echild_tracing();
   if (strcmp(argv[1], "daemon_exit_updates_status") == 0) return test_daemon_exit_updates_status();
+  if (strcmp(argv[1], "dead_daemon_pid_reused") == 0) return test_dead_daemon_pid_reused();
   if (strcmp(argv[1], "auto_stop_updates_status") == 0) return test_auto_stop_updates_status();
   if (strcmp(argv[1], "status_no_line_injection") == 0) return test_status_no_line_injection();
   if (strcmp(argv[1], "info_module_count_bounded") == 0) return test_info_module_count_bounded();

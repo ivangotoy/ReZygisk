@@ -498,8 +498,10 @@ static bool ensure_daemon_created(bool is_64bit) {
   return true;
 }
 
+/* INFO: Only a running daemon: after its exit the pid may belong to an init child */
 #define CHECK_DAEMON_EXIT(abi)                                    \
-  if (status##abi.supported && pid == status##abi.daemon_pid) {   \
+  if (status##abi.supported && status##abi.daemon_running &&      \
+      pid == status##abi.daemon_pid) {                            \
     char status_str[64];                                          \
     parse_status(sigchld_status, status_str, sizeof(status_str)); \
                                                                   \
