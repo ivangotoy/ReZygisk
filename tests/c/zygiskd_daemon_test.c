@@ -680,6 +680,53 @@ static int companion_inherits_no_fds(void) {
     return result;
 }
 
+/* zygiskd's stdout is a file (fully buffered, zygiskd never sets a buffer mode) and holds a line
+   not yet written when a companion is spawned: the line reaches the file once, the forked
+   child does not write its copy of the buffer too */
+static int spawn_writes_pending_output_once(void) {
+  const char *dir = getenv("TEST_DIR");
+  if (dir == NULL) return 2;
+  mkdir(dir, 0700);
+  if (chdir(dir) == -1) return 2;
+
+  pid_t c = fork();
+  if (c == -1) return 2;
+  if (c == 0) {
+    alarm(10);
+    int out = open("spawn-stdout", O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (out == -1 || dup2(out, STDOUT_FILENO) == -1) _exit(2);
+    close(out);
+    static char buf[4096];
+    setvbuf(stdout, buf, _IOFBF, sizeof(buf));
+    printf("pending line\n");
+
+    int lib = open("/dev/null", O_RDONLY);
+    char *argv[] = { "zygiskd", NULL };
+    int fd = spawn_companion(argv, "example", lib);
+    fflush(stdout);
+
+    _exit(fd >= 0 ? 0 : 3);
+  }
+
+  int status = 0;
+  if (waitpid(c, &status, 0) != c) return 2;
+
+  char text[4096] = { 0 };
+  FILE *f = fopen("spawn-stdout", "r");
+  if (f == NULL) return 2;
+  size_t n = fread(text, 1, sizeof(text) - 1, f);
+  fclose(f);
+  text[n] = '\0';
+
+  int lines = 0;
+  for (const char *p = text; (p = strstr(p, "pending line\n")) != NULL; p++) lines++;
+  if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && lines == 1) return 0;
+
+  printf("child status 0x%x, pending line written %d time(s)\n", status, lines);
+
+  return 1;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
@@ -689,6 +736,7 @@ int main(int argc, char **argv) {
 
   if (strcmp(argv[1], "companion_inherits_no_fds") == 0) return companion_inherits_no_fds();
   if (strcmp(argv[1], "survives_empty_client") == 0) return test_survives_empty_client();
+  if (strcmp(argv[1], "spawn_writes_pending_output_once") == 0) return spawn_writes_pending_output_once();
   /* a daemon that could not be forked: the case ends with 2, nothing is signalled (77) */
   if (strcmp(argv[1], "start_daemon_fork_fails") == 0) {
     pid_t c = fork();

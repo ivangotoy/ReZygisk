@@ -522,6 +522,7 @@ c_test zygiskd_common uid_from_pkg_missing "zygiskd uid_from_pkg: missing packag
 
 c_build zygiskd_daemon "$R/tests/c/zygiskd_daemon_test.c" "$R/zygiskd/src/utils.c"
 c_test zygiskd_daemon survives_empty_client "zygiskd: a client leaving without a request does not stop the daemon"
+c_test zygiskd_daemon spawn_writes_pending_output_once "zygiskd: a line still in zygiskd's stdout buffer when a companion is spawned is written once, not again by the forked child"
 c_test zygiskd_daemon start_daemon_fork_fails "test harness: a daemon that could not be forked is never signalled (no kill of pid -1)"
 c_test zygiskd_daemon accept_econnaborted "zygiskd: accept() ECONNABORTED does not stop the daemon"
 c_test zygiskd_daemon accept_eintr "zygiskd: accept() EINTR does not stop the daemon"

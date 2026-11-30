@@ -263,6 +263,8 @@ static int spawn_companion(char *restrict argv[], char *restrict name, int lib_f
 
   close(daemon_fd);
 
+  /* INFO: This forked child ends with _exit: exit() would also write out its copy of
+             zygiskd's stdio buffers, which zygiskd writes itself */
   /* INFO: There is no case where this will fail with a valid fd. */
   /* INFO: Remove FD_CLOEXEC flag to avoid closing upon exec */
   if (fcntl(companion_fd, F_SETFD, 0) == -1) {
@@ -270,7 +272,7 @@ static int spawn_companion(char *restrict argv[], char *restrict name, int lib_f
 
     close(companion_fd);
 
-    exit(1);
+    _exit(1);
   }
 
   char *process = argv[0];
@@ -295,10 +297,10 @@ static int spawn_companion(char *restrict argv[], char *restrict name, int lib_f
 
     close(companion_fd);
 
-    exit(1);
+    _exit(1);
   }
 
-  exit(0);
+  _exit(0);
 }
 
 /* WARNING: Dynamic memory based */
