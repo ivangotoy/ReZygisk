@@ -100,8 +100,21 @@ if have python3; then
   else
     skip "yaml workflows" "no python3 yaml module"
   fi
+  # two arguments, neither --no-sign: the usage text, not a traceback (sign.py imports cryptography first)
+  if python3 -I -c 'import cryptography' 2>/dev/null; then
+    mkdir -p "$W/sign-usage"
+    out=$(python3 -I "$R/scripts/sign.py" "$W/sign-usage" "$W/sign-usage/key" 2>&1); rc=$?
+    if [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q '^Usage: sign.py <module_dir> <private_key> <public_key>$' && ! printf '%s\n' "$out" | grep -q Traceback; then
+      ok "sign.py: a missing public key path prints the usage"
+    else
+      bad "sign.py: a missing public key path prints the usage" "rc=$rc; $out"
+    fi
+  else
+    skip "sign.py: a missing public key path prints the usage" "no python3 cryptography"
+  fi
 else
   skip "py_compile scripts/sign.py" "no python3"
+  skip "sign.py: a missing public key path prints the usage" "no python3"
   skip "json parse" "no python3"
   skip "yaml workflows" "no python3"
 fi

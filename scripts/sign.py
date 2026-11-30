@@ -141,7 +141,7 @@ def sign_misaki(module_dir: str, private_key_bytes: bytes, public_key_bytes: byt
   print("  Signed misaki.sig")
 
 def main():
-  if len(sys.argv) < 3:
+  if len(sys.argv) < 3 or (sys.argv[1] != "--no-sign" and len(sys.argv) < 4):
     print("Usage: sign.py <module_dir> <private_key> <public_key>")
     print("       sign.py --no-sign <module_dir>")
 
