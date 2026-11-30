@@ -940,6 +940,60 @@ static int test_exit_first_untracked(void) {
   return 1;
 }
 
+/* a stop of a tracked process before its exec (detached) or of a new one (resumed): the
+   resume hands back the signal of a signal-delivery-stop; a stop signal, SIGTRAP and a ptrace
+   event stop hand back nothing */
+static int resume_hands_back(bool tracked) {
+  const struct { int status; long want; } stops[] = {
+    { (SIGTERM << 8) | 0x7f, SIGTERM },
+    { (SIGSTOP << 8) | 0x7f, 0 },
+    { (SIGTRAP << 8) | 0x7f, 0 },
+    { ((SIGTRAP | (PTRACE_EVENT_STOP << 8)) << 8) | 0x7f, 0 }
+  };
+  if (write_prop(PROP_FIXTURE) == -1) return 2;
+
+  int failed = 0;
+  for (size_t n = 0; n < sizeof(stops) / sizeof(stops[0]); n++) {
+    pid_t pid = fork();
+    if (pid == -1) return 2;
+    if (pid == 0) {
+      alarm(10);
+      if (!prepare_environment()) _exit(2);
+      if (!sigchld_listener_init()) _exit(2);
+
+      tracing_state = TRACING;
+      if (tracked) {
+        sigchld_process = malloc(sizeof(pid_t));
+        sigchld_process[0] = 5555;
+        sigchld_process_count = 1;
+      }
+
+      exited_pid = 5555;
+      exited_status = stops[n].status;
+      echild_mode = true;
+      kill(getpid(), SIGCHLD);
+
+      sigchld_listener_callback();
+
+      int resumes = tracked ? plain_detaches + (detach_with_sigstop ? 1 : 0) : conts;
+      long sig = tracked ? last_detach_sig : last_cont_sig;
+      if (resumes != 1 || sig != stops[n].want) {
+        printf("status 0x%x: %d resume(s), last with signal %ld, expected one with %ld\n", stops[n].status, resumes, sig, stops[n].want);
+
+        _exit(1);
+      }
+
+      _exit(0);
+    }
+
+    int status = 0;
+    if (waitpid(pid, &status, 0) != pid) return 2;
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) failed++;
+  }
+
+  return failed == 0 ? 0 : 1;
+}
+
 /* an automatic stop (e.g. "Zygote crashed") must show up in module.prop
    once tracing of init has stopped */
 static int test_auto_stop_updates_status(void) {
@@ -1389,6 +1443,8 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "daemon_exit_updates_status") == 0) return test_daemon_exit_updates_status();
   if (strcmp(argv[1], "dead_daemon_pid_reused") == 0) return test_dead_daemon_pid_reused();
   if (strcmp(argv[1], "exit_first_untracked") == 0) return test_exit_first_untracked();
+  if (strcmp(argv[1], "detach_hands_back_signal") == 0) return resume_hands_back(true);
+  if (strcmp(argv[1], "new_process_hands_back_signal") == 0) return resume_hands_back(false);
   if (strcmp(argv[1], "auto_stop_updates_status") == 0) return test_auto_stop_updates_status();
   if (strcmp(argv[1], "status_no_line_injection") == 0) return test_status_no_line_injection();
   if (strcmp(argv[1], "info_module_count_bounded") == 0) return test_info_module_count_bounded();

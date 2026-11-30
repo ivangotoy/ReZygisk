@@ -607,6 +607,8 @@ c_test monitor sigchld_echild_tracing "monitor: SIGCHLD with no child left does 
 c_test monitor daemon_exit_updates_status "monitor: ReZygiskd exit is shown in module.prop at once"
 c_test monitor dead_daemon_pid_reused "monitor: an init child that gets the pid of the exited ReZygiskd is resumed and tracked, not taken for the daemon"
 c_test monitor exit_first_untracked "monitor: a process whose first status is its exit takes no tracking slot"
+c_test monitor detach_hands_back_signal "monitor: a tracked process stopped by a signal before its exec is detached with that signal (none for a stop signal, SIGTRAP or an event stop)"
+c_test monitor new_process_hands_back_signal "monitor: a new process first seen in a signal stop is resumed with that signal (none for a stop signal, SIGTRAP or an event stop)"
 c_test monitor auto_stop_updates_status "monitor: an automatic stop is shown in module.prop once init is released"
 c_test monitor status_no_line_injection "monitor: line breaks in the daemon error text add no module.prop lines"
 c_test monitor info_module_count_bounded "monitor: module count larger than the datagram allocates nothing for it"

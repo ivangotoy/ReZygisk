@@ -628,6 +628,18 @@ bool sigchld_listener_init() {
   return true;
 }
 
+/* INFO: The signal a resume hands back: that of a signal-delivery-stop (event 0) only.
+           Stop signals are suppressed as for init, SIGTRAP is ptrace's own. Children
+           auto-attached from the seized init stop with PTRACE_EVENT_STOP, not SIGSTOP. */
+static int resume_signal(int status) {
+  if (!WIFSTOPPED(status) || WPTEVENT(status) != 0) return 0;
+
+  int sig = WSTOPSIG(status);
+  if (sig == SIGSTOP || sig == SIGTSTP || sig == SIGTTIN || sig == SIGTTOU || sig == SIGTRAP) return 0;
+
+  return sig;
+}
+
 void sigchld_listener_callback() {
   while (1) {
     ssize_t s = read(sigchld_signal_fd, &sigchld_fdsi, sizeof(sigchld_fdsi));
@@ -740,7 +752,7 @@ void sigchld_listener_callback() {
         ptrace_process:
 
         ptrace(PTRACE_SETOPTIONS, pid, 0, PTRACE_O_TRACEEXEC);
-        ptrace(PTRACE_CONT, pid, 0, 0);
+        ptrace(PTRACE_CONT, pid, 0, resume_signal(sigchld_status));
 
         continue;
       } else {
@@ -859,7 +871,7 @@ void sigchld_listener_callback() {
         if (WIFSTOPPED(sigchld_status)) {
           LOGV("detach process %d", pid);
 
-          ptrace(PTRACE_DETACH, pid, 0, 0);
+          ptrace(PTRACE_DETACH, pid, 0, resume_signal(sigchld_status));
         }
       }
     }
