@@ -979,20 +979,35 @@ else
 fi
 
 # build step (module-ci.sh build): whatever the build user started is killed after the build,
-# failed or not. setpriv and chown are stubs: the stub records a kill and never runs it (here the
-# test user may well be the build uid, and `kill -9 -1` would end this session).
+# failed or not. setpriv and chown are stubs: the stub runs only the build-user step and records
+# every other call without running it (here the test user may well be the build uid, and
+# `kill -9 -1` would end this session). A script with a kill that does not go through setpriv
+# is never run.
 if ! command -v bash >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
     skip "module-ci.sh build step" "bash/git missing"
 else
     BW="$(mktemp -d "$W/case.XXXXXX")"; mkdir -p "$BW/bin"
     cat > "$BW/bin/setpriv" <<'EOF'
 #!/bin/sh
-case " $* " in *" kill "*) echo "kill-requested $*" >> "$SETPRIV_LOG"; exit 0 ;; esac
+all="$*"
 while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
-exec "$@"
+[ "$1" = bash ] && [ "${3:-}" = build-user ] && exec "$@"
+case " $all " in *" kill "*) echo "kill-requested $all" ;; *) echo "not-run $all" ;; esac >> "$SETPRIV_LOG"
+exit 0
 EOF
     printf '#!/bin/sh\nexit 0\n' > "$BW/bin/chown"
     chmod 755 "$BW/bin/setpriv" "$BW/bin/chown"
+    # bw_kill_lines <script>: kill, pkill or killall outside a comment and not through setpriv
+    bw_kill_lines() { sed "s/#.*//" "$1" | grep -nwE "kill|pkill|killall" | grep -vE "^[0-9]+:[[:space:]]*setpriv "; }
+    : > "$BW/stub.log"
+    SETPRIV_LOG="$BW/stub.log" "$BW/bin/setpriv" --reuid=1000 --regid=1000 --clear-groups touch "$BW/marker"
+    if [ ! -e "$BW/marker" ] && grep -q "^not-run .*touch" "$BW/stub.log"; then
+        ok "setpriv stub: a call other than the build-user step is recorded, not run"
+    else bad "setpriv stub: a call other than the build-user step is recorded, not run" "$(cat "$BW/stub.log")"; fi
+    printf "x() {\n    # the kill below\n    setpriv --reuid=1 kill -9 -1\n    pkill -9 -U \"\$BUILD_UID\"\n}\n" > "$BW/kills.sh"
+    if [ "$(bw_kill_lines "$BW/kills.sh")" = "4:    pkill -9 -U \"\$BUILD_UID\"" ] && ! bw_kill_lines "$R/.forgejo/module-ci.sh" > /dev/null; then
+        ok "setpriv stub: a kill outside setpriv is found, module-ci.sh has none"
+    else bad "setpriv stub: a kill outside setpriv is found, module-ci.sh has none" "$(bw_kill_lines "$BW/kills.sh"; bw_kill_lines "$R/.forgejo/module-ci.sh")"; fi
     # build_step <ok|failed>: a work tree with this module-ci.sh and a conf whose build() passes or fails
     build_step() {
         _b="$BW/$1"; mkdir -p "$_b/.forgejo"
@@ -1007,6 +1022,7 @@ EOF
         if [ "$(PATH="$BW/bin:$PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
             bad "build step $1: setpriv stub not first on PATH, not run"; return
         fi
+        if _k=$(bw_kill_lines "$_b/.forgejo/module-ci.sh"); then bad "build step $1: kill outside setpriv, not run" "$_k"; return; fi
         _rc=0
         (cd "$_b" && env PATH="$BW/bin:$PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid \
             REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
@@ -1037,6 +1053,7 @@ EOF
         if [ "$(PATH="$BW/bin:$PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
             bad "build step results $2: setpriv stub not first on PATH, not run"; return
         fi
+        if _k=$(bw_kill_lines "$_b/.forgejo/module-ci.sh"); then bad "build step results $2: kill outside setpriv, not run" "$_k"; return; fi
         _rc=0
         (cd "$_b" && env -u WORK -u OUT -u BUILD_UID PATH="$BW/bin:$PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid \
             REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
