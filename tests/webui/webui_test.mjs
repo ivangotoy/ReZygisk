@@ -3,7 +3,7 @@
 // The real webroot/js files are copied into the scratch dir (with a
 // package.json marking them as ES modules) and imported with browser
 // and KernelSU stand-ins: ksu.exec records every command it is given.
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -379,6 +379,65 @@ switch (testCase) {
     for (const fn of documentHandlers.click || []) await fn({ target: { getAttribute: () => 'github.com/example' } })
     await settle()
     if (opened.length !== 1) fail(`link opened ${opened.length} times: ${JSON.stringify(opened)}`)
+    break
+  }
+  case 'language_switch_retranslates': {
+    // solveStrings, hotReloadStrings and getStrings cut from the real pageLoader.js run on every
+    // shipped template: a page shown in language A and re-translated to B reads as the same
+    // template shown in B, for every pair of shipped languages; on Actions also with the status
+    // text the page wrote ("Stopped"), and on Settings after the page was solved twice (reloadPage)
+    const src = readFileSync(join(web, 'js', 'pages', 'pageLoader.js'), 'utf8')
+    const cut = (from, to) => {
+      const a = src.indexOf(from)
+      const b = src.indexOf(to, a)
+      if (a === -1 || b === -1) fail(`${from} not found in pageLoader.js`)
+      return src.slice(a, b)
+    }
+    const code = cut('async function hotReloadStrings', '\nasync function getPageScripts') +
+      cut('export function getStrings', '\nexport function setLanguage').replace('export function', 'function')
+    let lang = 'en_US'
+    const pageReplacements = {}
+    const make = new Function('pageReplacements', 'localStorage', 'toast', 'document', 'allMainPages', 'allPages', 'moduleName', 'fetch',
+      `${code}\nreturn { hotReloadStrings, solveStrings, getStrings }`)
+    const pages = ['home', 'modules', 'actions', 'settings', 'mini_settings_language', 'mini_settings_theme']
+    const f = make(pageReplacements, { getItem: () => lang }, () => {},
+      { getElementById: () => ({}) }, ['home', 'modules', 'actions', 'settings'], pages, 'TreatWheel', globalThis.fetch)
+    const templates = {}
+    for (const p of pages) {
+      const m = /^mini_(.*)_(.*)$/.exec(p)
+      templates[p] = readFileSync(join(web, 'js', 'pages', ...(m ? [m[1], 'minipage', m[2]] : [p]), 'index.html'), 'utf8')
+    }
+    const langs = readdirSync(join(web, 'lang')).filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5)).sort()
+    const solve = async (p, l) => { lang = l; pageReplacements[p] = []; return f.solveStrings(templates[p], p) }
+    const hot = async (html, p, l) => { lang = l; return f.hotReloadStrings(html, p) }
+    const wrong = []
+    for (const a of langs) {
+      for (const b of langs) {
+        if (a === b) continue
+        for (const p of pages) {
+          const want = await solve(p, b)
+          let html = await solve(p, a)
+          if (p === 'settings') {
+            // reloadPage solved the page again (in A) without clearing its list
+            lang = a
+            html = await f.solveStrings(templates[p], p)
+          }
+          if (p === 'actions') {
+            // the page wrote the monitor status: the Unknown slot now holds A's "Stopped" text
+            const sa = JSON.parse(readFileSync(join(web, 'lang', `${a}.json`), 'utf8')).pages.actions.monitor.status
+            const sb = JSON.parse(readFileSync(join(web, 'lang', `${b}.json`), 'utf8')).pages.actions.monitor.status
+            html = html.replace(`id="monitor_status" class="dimc" style="font-size: 1.1em;">${sa.unknown}<`, `id="monitor_status" class="dimc" style="font-size: 1.1em;">${sa.stopped}<`)
+            const got = await hot(html, p, b)
+            const expect = want.replace(`id="monitor_status" class="dimc" style="font-size: 1.1em;">${sb.unknown}<`, `id="monitor_status" class="dimc" style="font-size: 1.1em;">${sa.stopped}<`)
+            if (got !== expect) wrong.push(`${a} -> ${b} ${p} (status written by the page)`)
+            continue
+          }
+          const got = await hot(html, p, b)
+          if (got !== want) wrong.push(`${a} -> ${b} ${p}`)
+        }
+      }
+    }
+    if (wrong.length) fail(`${wrong.length} wrong re-translations, first: ${wrong.slice(0, 6).join('; ')}`)
     break
   }
   default:

@@ -60,12 +60,38 @@ async function hotReloadStrings(html, pageId) {
   const strings = await getStrings(pageId)
   if (!strings) return html
 
+  /* INFO: Each old text is looked for as the whole text of its slot (the tag, the template
+             text before the slot, the text, optional whitespace and the next tag) and after the
+             one before it: the first match anywhere can be inside a text translated just before
+             or written by the page ("Stop" in "Stopped"). Not found after it, it is looked for
+             from the start. */
+  let from = 0
+  const replaceSlot = (oldValue, newValue, lead) => {
+    const old = String(oldValue)
+    if (old.length === 0) return
+
+    const find = (start) => {
+      const whole = `>${lead || ''}${old}`
+      let at = html.indexOf(whole, start)
+      while (at !== -1 && !/^\s*</.test(html.slice(at + whole.length))) at = html.indexOf(whole, at + 1)
+
+      return at === -1 ? -1 : at + whole.length - old.length
+    }
+    let at = find(from)
+    if (at === -1) at = find(0)
+    if (at === -1) return
+
+    const text = String(newValue)
+    html = html.slice(0, at) + text + html.slice(at + old.length)
+    from = at + text.length
+  }
+
   pageReplacements[pageId].forEach((replacement, i) => {
     const key = replacement.key.slice(2, -2)
 
     const split = key.split('.')
     if (split.length === 1) {
-      html = html.replace(replacement.value, strings[key])
+      replaceSlot(replacement.value, strings[key], replacement.lead)
       pageReplacements[pageId][i].value = strings[key]
     } else {
       let value = strings
@@ -73,7 +99,7 @@ async function hotReloadStrings(html, pageId) {
         value = value[key]
       })
 
-      html = html.replace(replacement.value, value)
+      replaceSlot(replacement.value, value, replacement.lead)
       pageReplacements[pageId][i].value = value
     }
   })
@@ -85,6 +111,9 @@ async function solveStrings(html, pageId) {
   const strings = await getStrings(pageId)
   if (!strings) return html
 
+  /* INFO: The list describes this solve only: reloadPage solves a fresh template again */
+  pageReplacements[pageId].length = 0
+
   const regex = /{{(.*?)}}/g
   const matches = html.match(regex)
 
@@ -93,11 +122,14 @@ async function solveStrings(html, pageId) {
   try {
     matches.forEach((match) => {
       const key = match.slice(2, -2)
+      /* INFO: The template text between the tag before the slot and the slot */
+      const at = html.indexOf(match)
+      const lead = html.slice(html.lastIndexOf('>', at) + 1, at)
 
       const split = key.split('.')
       if (split.length === 1) {
         html = html.replace(match, strings[key])
-        pageReplacements[pageId].push({ key: match, value: strings[key] })
+        pageReplacements[pageId].push({ key: match, value: strings[key], lead })
       } else {
         let value = strings
         split.forEach((key) => {
@@ -105,7 +137,7 @@ async function solveStrings(html, pageId) {
         })
 
         html = html.replace(match, value)
-        pageReplacements[pageId].push({ key: match, value: value })
+        pageReplacements[pageId].push({ key: match, value: value, lead })
       }
     })
   } catch (e) {
