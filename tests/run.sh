@@ -972,6 +972,7 @@ node_test amoled_after_light_switch_color "WebUI: Amoled chosen after Light sets
 node_test rtl_restored "WebUI: opened with Arabic chosen earlier, the page is right to left"
 node_test language_switch_retranslates "WebUI: a page re-translated after a language switch reads as the page shown in that language, for every pair of shipped languages"
 node_test settings_reload_listeners_once "WebUI: after a language pick reloads the settings page, one tap on a switch flips it once"
+node_test language_tap_reloads_settings_only "WebUI: a language tapped while its page still slides in leaves that page shown; otherwise Settings is reloaded once"
 node_test language_list_cards "WebUI: the language list shows one card per readable language, none for a trailing newline or a broken file"
 node_test language_list_empty "WebUI: an empty language list is reported and shows no card"
 node_test first_view_after_switch_once "WebUI: the modules page first opened after a language switch lists each module once"

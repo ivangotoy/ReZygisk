@@ -1,6 +1,7 @@
 import { exec, toast } from '../../../../kernelsu.js'
 
 import { loadPage, setLanguage, reloadPage } from '../../../pageLoader.js'
+import { whichCurrentPage } from '../../../navbar.js'
 
 let availableLanguages = [ -1 /* INFO: To tell we haven't checked yet */ ]
 
@@ -92,6 +93,8 @@ export async function load() {
     /* INFO: The settings page is back before it is reloaded, not loaded at the same time */
     await loadPage('settings')
 
-    reloadPage()
+    /* INFO: A tap while this page is still sliding in leaves it shown (loadPage refused): reloading it
+             would replace it with its bare template */
+    if (whichCurrentPage() === 'settings') reloadPage()
   }, false)
 }

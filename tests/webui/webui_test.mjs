@@ -357,6 +357,42 @@ switch (testCase) {
     }
     break
   }
+  case 'language_tap_reloads_settings_only': {
+    // the card listener cut from the real language minipage: a tap while the minipage still slides
+    // in (loadPage refused by its running transition, the minipage still the current page) leaves
+    // it as it is; a tap while it slides out (Settings already current, loadPage refused as the
+    // same page) and a normal tap reload Settings once
+    const src = readFileSync(join(web, 'js', 'pages', 'settings', 'minipage', 'language', 'index.js'), 'utf8')
+    const a = src.indexOf('export async function load()')
+    if (a === -1) fail('load not found in the language minipage')
+    const make = new Function('document', 'setLanguage', 'loadPage', 'reloadPage', 'whichCurrentPage',
+      `${src.slice(a).replace('export async function load()', 'async function load()')}\nreturn load`)
+    const run = async (start, loadPageResult) => {
+      let current = start
+      let clicks = []
+      const reloads = []
+      const doc = {
+        addEventListener: (name, fn) => { if (name === 'click') clicks.push(fn) },
+        removeEventListener: (name, fn) => { clicks = clicks.filter((f) => f !== fn) },
+        getElementById: () => ({ setAttribute: () => {} })
+      }
+      const loadPage = async (pageId) => {
+        if (loadPageResult) current = pageId
+        return loadPageResult
+      }
+      const load = make(doc, () => {}, loadPage, () => { reloads.push(current) }, () => current)
+      await load()
+      for (const fn of [...clicks]) await fn({ target: { getAttribute: (k) => (k === 'lang-data' ? 'de_DE.json' : null) } })
+      return JSON.stringify(reloads)
+    }
+    const entry = await run('mini_settings_language', false)
+    const leaving = await run('settings', false)
+    const normal = await run('mini_settings_language', true)
+    if (entry !== '[]' || leaving !== '["settings"]' || normal !== '["settings"]') {
+      fail(`pages reloaded: during the entry ${entry} (want []), while leaving ${leaving}, normal ${normal} (want ["settings"])`)
+    }
+    break
+  }
   case 'language_list_cards': {
     // ls ends its list with a newline, and one file cannot be parsed: one card per readable language
     writeFileSync(join(web, 'lang', 'broken.json'), '{ not json')
