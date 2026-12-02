@@ -887,6 +887,11 @@ if have make; then
   : > "$O/zygiskd/archb/zygiskd"
   mk_l() { (cd "$TOP" && PATH="$S:$PATH" make BUILD_DIR="$TOP/build" BUILD_TYPE=debug VER_CODE=1 COMMIT_HASH=test ARCHS="archa archb" "$@") >> "$C/out" 2>&1; echo $?; }
   mk_l "$O/loader/.done" "$O/zygiskd/.done" > /dev/null
+  # control: with every file present the fixture reaches the stamp, so the failures below come from the loops
+  : > "$O/zygiskd/archa/zygiskd"
+  _rc=$(mk_l "$TOP/build/module-debug.done")
+  expect_eq "make: the module step fixture reaches its stamp with every file present" "rc=0 stamp=made" "rc=$_rc stamp=$([ -e "$TOP/build/module-debug.done" ] && echo made || echo none)"
+  rm -f "$TOP/build/module-debug.done" "$O/zygiskd/archa/zygiskd"
   _rc=$(mk_l "$TOP/build/module-debug.done")
   expect_eq "make: a failed copy for an arch that is not the last fails the module step" "rc=2 stamp=none" "rc=$_rc stamp=$([ -e "$TOP/build/module-debug.done" ] && echo made || echo none)"
   # the same for the scripts: the first one missing
@@ -894,6 +899,7 @@ if have make; then
   _rc=$(mk_l "$TOP/build/module-debug.done")
   expect_eq "make: a failed sed of a script that is not the last fails the module step" "rc=2 stamp=none" "rc=$_rc stamp=$([ -e "$TOP/build/module-debug.done" ] && echo made || echo none)"
 else
+  mk_skip "make: the module step fixture reaches its stamp with every file present"
   mk_skip "make: a failed copy for an arch that is not the last fails the module step"
   mk_skip "make: a failed sed of a script that is not the last fails the module step"
 fi
