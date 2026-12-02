@@ -1186,12 +1186,12 @@ EOF
     chmod 755 "$BW/bin/setpriv" "$BW/bin/chown"
     # bw_kill_lines <script>: lines with a kill, pkill, killall or killall5 command not run through
     # setpriv (status 0 when there is one); each command of a line (split at ;, |, & and their doubles) on its
-    # own, comment lines skipped
+    # own, comment lines skipped; a setpriv command holding a $(...) or `...` is not exempt (the shell runs that)
     bw_kill_lines() {
         awk '/^[[:space:]]*#/ { next }
             { n = split($0, seg, /[;|&]/)
               for (i = 1; i <= n; i++)
-                if (seg[i] ~ /(^|[^A-Za-z0-9_])(kill|pkill|killall|killall5)([^A-Za-z0-9_]|$)/ && seg[i] !~ /^[[:space:]]*setpriv /) { print NR ":" $0; found = 1; next } }
+                if (seg[i] ~ /(^|[^A-Za-z0-9_])(kill|pkill|killall|killall5)([^A-Za-z0-9_]|$)/ && (seg[i] !~ /^[[:space:]]*setpriv / || seg[i] ~ /\$\(|`/)) { print NR ":" $0; found = 1; next } }
             END { exit !found }' "$1"
     }
     : > "$BW/stub.log"
@@ -1199,8 +1199,8 @@ EOF
     if [ ! -e "$BW/marker" ] && grep -q "^not-run .*touch" "$BW/stub.log"; then
         ok "setpriv stub: a call other than the build-user step is recorded, not run"
     else bad "setpriv stub: a call other than the build-user step is recorded, not run" "$(cat "$BW/stub.log")"; fi
-    printf "x() {\n    # the kill below\n    setpriv --reuid=1 kill -9 -1\n    pkill -9 -U \"\$BUILD_UID\"\n    setpriv --reuid=1 true && pkill -9 -U 1\n    : \"\${X#y}\"; killall5 -9\n    setpriv --reuid=1 true & pkill -9 -U 1\n}\n" > "$BW/kills.sh"
-    _want=$(printf '%s\n' "4:    pkill -9 -U \"\$BUILD_UID\"" "5:    setpriv --reuid=1 true && pkill -9 -U 1" "6:    : \"\${X#y}\"; killall5 -9" "7:    setpriv --reuid=1 true & pkill -9 -U 1")
+    printf "x() {\n    # the kill below\n    setpriv --reuid=1 kill -9 -1\n    pkill -9 -U \"\$BUILD_UID\"\n    setpriv --reuid=1 true && pkill -9 -U 1\n    : \"\${X#y}\"; killall5 -9\n    setpriv --reuid=1 true & pkill -9 -U 1\n    setpriv --reuid=1 true \"\$(pkill -9 -U 1)\"\n    setpriv --reuid=1 true \`killall -9 x\`\n}\n" > "$BW/kills.sh"
+    _want=$(printf '%s\n' "4:    pkill -9 -U \"\$BUILD_UID\"" "5:    setpriv --reuid=1 true && pkill -9 -U 1" "6:    : \"\${X#y}\"; killall5 -9" "7:    setpriv --reuid=1 true & pkill -9 -U 1" "8:    setpriv --reuid=1 true \"\$(pkill -9 -U 1)\"" "9:    setpriv --reuid=1 true \`killall -9 x\`")
     if [ "$(bw_kill_lines "$BW/kills.sh")" = "$_want" ] && ! bw_kill_lines "$R/.forgejo/module-ci.sh" > /dev/null; then
         ok "setpriv stub: a kill outside setpriv is found, module-ci.sh has none"
     else bad "setpriv stub: a kill outside setpriv is found, module-ci.sh has none" "$(bw_kill_lines "$BW/kills.sh"; bw_kill_lines "$R/.forgejo/module-ci.sh")"; fi
