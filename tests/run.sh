@@ -543,6 +543,7 @@ c_test zygiskd_utils sockcreate_no_leak "zygiskd set_socket_create_context: fail
 c_test zygiskd_utils clean_ns_unshare_fails "zygiskd save_mns_fd: failed unshare unmounts nothing"
 c_test zygiskd_utils umount_escaped_target "zygiskd umount_root: a module mount whose path has a space or backslash is unmounted at its real path"
 c_test zygiskd_utils execv_stdout_writable "zygiskd: a companion's writes to its stdout succeed after the process that started it is gone"
+c_test zygiskd_utils blocking_wait_survives_signal "zygiskd: a companion waiting for its next client keeps waiting when a signal handler runs"
 c_test zygiskd_utils clean_ns_failure_reaps_child "zygiskd save_mns_fd: failure reaps the helper child"
 c_test zygiskd_utils mns_unknown_state_refused "zygiskd save_mns_fd: an unknown namespace state is refused (no fd left open)"
 c_test zygiskd_utils saved_ns_fd_cloexec "zygiskd save_mns_fd: the saved namespace fd is closed on exec"

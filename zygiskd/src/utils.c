@@ -498,7 +498,11 @@ bool check_unix_socket(int fd, bool block) {
   };
 
   int timeout = block ? -1 : 0;
-  if (poll(&pfd, 1, timeout) == -1) {
+  /* INFO: poll is never restarted after a signal handler (SA_RESTART or not): a handler of a
+             module's companion code is not a broken channel */
+  int ready;
+  while ((ready = poll(&pfd, 1, timeout)) == -1 && errno == EINTR);
+  if (ready == -1) {
     LOGE("poll: %s", strerror(errno));
 
     return false;

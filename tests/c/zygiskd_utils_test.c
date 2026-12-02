@@ -12,6 +12,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 /* fopen/fclose: paths of the device are mapped to files the test writes,
@@ -436,6 +437,36 @@ static int test_execv_stdout_writable(void) {
   return 1;
 }
 
+/* a companion's blocking wait for the next client: a signal whose handler runs meanwhile (a
+   module's companion code may install one, even with SA_RESTART) does not end the wait; the
+   handler here also sends the byte the wait is for */
+static int alarm_peer_fd = -1;
+static void alarm_send(int sig) {
+  (void)sig;
+  if (write(alarm_peer_fd, "x", 1) != 1) _exit(3);
+}
+
+static int test_blocking_wait_survives_signal(void) {
+  int sv[2];
+  if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1) return 2;
+  alarm_peer_fd = sv[1];
+
+  struct sigaction sa = { .sa_handler = alarm_send, .sa_flags = SA_RESTART };
+  sigemptyset(&sa.sa_mask);
+  if (sigaction(SIGALRM, &sa, NULL) == -1) return 2;
+  struct itimerval it = { .it_value = { .tv_sec = 0, .tv_usec = 100000 } };
+  if (setitimer(ITIMER_REAL, &it, NULL) == -1) return 2;
+
+  bool ok = check_unix_socket(sv[0], true);
+  close(sv[0]);
+  close(sv[1]);
+  if (ok) return 0;
+
+  printf("check_unix_socket ended the wait when a signal handler ran\n");
+
+  return 1;
+}
+
 /* mountinfo writes a space, tab, newline or backslash in a path as \ooo (proc(5)): umount2
    gets the path back, decoded once (an escaped backslash followed by digits stays as it is) */
 static int test_umount_escaped_target(void) {
@@ -480,6 +511,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "clean_ns_unshare_fails") == 0) return test_clean_ns_unshare_fails();
   if (strcmp(argv[1], "umount_escaped_target") == 0) return test_umount_escaped_target();
   if (strcmp(argv[1], "execv_stdout_writable") == 0) return test_execv_stdout_writable();
+  if (strcmp(argv[1], "blocking_wait_survives_signal") == 0) return test_blocking_wait_survives_signal();
   if (strcmp(argv[1], "clean_ns_helper_hangs") == 0) return test_clean_ns_helper_hangs();
   if (strcmp(argv[1], "datagram_queue_full") == 0) return test_datagram_queue_full();
   if (strcmp(argv[1], "exec_output") == 0) return exec_timeout("echo hello", true, "hello");
