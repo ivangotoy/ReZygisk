@@ -1339,7 +1339,11 @@ if have git; then
   _gc="$W/git-ceiling"; mkdir -p "$_gc/decoy/w/case"
   git init -q "$_gc/decoy" > /dev/null 2>&1
   sed -n "/^unset GIT_DIR /p; /^export GIT_CEILING_DIRECTORIES=/p" "$R/tests/run.sh" > "$_gc/top.sh"
-  if (W="$_gc/decoy/w"; . "$_gc/top.sh"; cd "$W/case" && git rev-parse --git-dir) > "$_gc/out" 2>&1; then
+  # control: without a ceiling the case dir resolves to the decoy (its init worked)
+  _gd_found=$(cd "$_gc/decoy/w/case" && env -u GIT_CEILING_DIRECTORIES git rev-parse --absolute-git-dir 2>&1)
+  if [ "$_gd_found" != "$_gc/decoy/.git" ]; then
+    bad "git: a case dir outside any repository does not resolve to one above the scratch dir" "no decoy repository above the case dir: $_gd_found"
+  elif (W="$_gc/decoy/w"; . "$_gc/top.sh"; cd "$W/case" && git rev-parse --git-dir) > "$_gc/out" 2>&1; then
     bad "git: a case dir outside any repository does not resolve to one above the scratch dir" "$(cat "$_gc/out")"
   else
     ok "git: a case dir outside any repository does not resolve to one above the scratch dir"
