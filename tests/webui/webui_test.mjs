@@ -511,9 +511,13 @@ switch (testCase) {
             // the page wrote the monitor status: the Unknown slot now holds A's "Stopped" text
             const sa = JSON.parse(readFileSync(join(web, 'lang', `${a}.json`), 'utf8')).pages.actions.monitor.status
             const sb = JSON.parse(readFileSync(join(web, 'lang', `${b}.json`), 'utf8')).pages.actions.monitor.status
-            html = html.replace(`id="monitor_status" class="dimc" style="font-size: 1.1em;">${sa.unknown}<`, `id="monitor_status" class="dimc" style="font-size: 1.1em;">${sa.stopped}<`)
+            const slotA = `id="monitor_status" class="dimc" style="font-size: 1.1em;">${sa.unknown}<`
+            const slotB = `id="monitor_status" class="dimc" style="font-size: 1.1em;">${sb.unknown}<`
+            // the status slot must be found as written here, or this variant would compare plain re-translations
+            if (!html.includes(slotA) || !want.includes(slotB)) fail(`${a} -> ${b} actions: the monitor status slot is not in the page as the test writes it`)
+            html = html.replace(slotA, `id="monitor_status" class="dimc" style="font-size: 1.1em;">${sa.stopped}<`)
             const got = await hot(html, p, b)
-            const expect = want.replace(`id="monitor_status" class="dimc" style="font-size: 1.1em;">${sb.unknown}<`, `id="monitor_status" class="dimc" style="font-size: 1.1em;">${sa.stopped}<`)
+            const expect = want.replace(slotB, `id="monitor_status" class="dimc" style="font-size: 1.1em;">${sa.stopped}<`)
             if (got !== expect) wrong.push(`${a} -> ${b} ${p} (status written by the page)`)
             continue
           }
