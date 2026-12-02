@@ -839,6 +839,7 @@ for part in loader zygiskd; do
     mk_skip "make $part: another API level rebuilds the objects"
     mk_skip "make $part: another NDK rebuilds the objects"
     mk_skip "make $part: another compiler rebuilds the objects"
+    mk_skip "make $part: release objects are compiled with FORTIFY"
     continue
   fi
   mk_tree "mk-$part-hdr" "$part"; mk_make v1 "$MK_OBJ"; mk_backdate; touch "$MK_DIR/$MK_HDR"; mk_make v1 "$MK_OBJ"
@@ -860,6 +861,11 @@ for part in loader zygiskd; do
   expect_eq "make $part: another NDK rebuilds the objects" 2 "$(mk_builds)"
   mk_tree "mk-$part-cc" "$part"; mk_make v1 "$MK_OBJ"; mk_backdate; cp "$S/cc" "$S/cc2"; mk_make v1 "$MK_OBJ" CC="$S/cc2"
   expect_eq "make $part: another compiler rebuilds the objects" 2 "$(mk_builds)"
+  # FORTIFY: the NDK compiler does not define it by itself (the loader gets it from common.mk)
+  mk_tree "mk-$part-fortify" "$part"
+  _rel=$(printf '%s' "$MK_OBJ" | sed 's|/obj/debug/|/obj/release/|')
+  _n=$( (cd "$MK_DIR" && make -n BUILD_DIR="$C/b" BUILD_TYPE=release ARCH=x86_64 CC="$S/cc" ZKSU_VERSION=v1 VER_CODE=1 COMMIT_HASH=test "$_rel") 2>&1 | grep -c -- ' -D_FORTIFY_SOURCE=2 ')
+  expect_eq "make $part: release objects are compiled with FORTIFY" 1 "$_n"
 done
 
 # module step: a copy that fails for an arch that is not the last stops the step (a for loop
