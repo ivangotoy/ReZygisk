@@ -879,6 +879,26 @@ else
   mk_skip "make: a failed sed of a script that is not the last fails the module step"
 fi
 
+# loader and zygiskd: an ABI that fails to build and is not the last fails the build (a for loop
+# alone ends with the status of its last command); the per-ABI make is a stand-in failing for one ABI
+for part in loader zygiskd; do
+  if have make; then
+    new_case "mk-$part-loop"
+    mkdir -p "$C/$part"; cp "$R/common.mk" "$C/common.mk"; cp "$R/$part/Makefile" "$C/$part/Makefile"
+    printf '#!/bin/sh\ncase " $* " in *" ARCH=$FAIL_ARCH "*) exit 1 ;; esac\nexit 0\n' > "$S/submake"; chmod +x "$S/submake"
+    mk_loop() {
+      (cd "$C/$part" && FAIL_ARCH="$1" make -s MAKE="$S/submake" BUILD_DIR="$C/b" BUILD_TYPE=debug VER_CODE=1 COMMIT_HASH=test ARCHS="archa archb" all) >> "$C/out" 2>&1
+      echo "rc=$? done=$([ -e "$C/b/obj/debug/$part/.done" ] && echo made || echo none)"
+    }
+    expect_eq "make $part: every ABI built gives its stamp" "rc=0 done=made" "$(mk_loop none)"
+    rm -f "$C/b/obj/debug/$part/.done"
+    expect_eq "make $part: an ABI that fails to build and is not the last fails the build" "rc=2 done=none" "$(mk_loop archa)"
+  else
+    mk_skip "make $part: every ABI built gives its stamp"
+    mk_skip "make $part: an ABI that fails to build and is not the last fails the build"
+  fi
+done
+
 # the plti library follows its submodule's files (csoloader has the same rule)
 if have make; then
   mk_tree mk-plti loader
