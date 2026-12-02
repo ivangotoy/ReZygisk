@@ -8,10 +8,10 @@ OBJ_DIR = $(OBJ_ROOT)/$(ARCH)
 
 ZKSU_VERSION ?= $(VER_NAME)
 
-# INFO: Rewritten only when the embedded version or a MIN_* value changes, so the objects follow it
+# INFO: Rewritten only when the embedded version, a MIN_* value or the toolchain (API level, NDK, compiler) changes, so the objects follow it
 VERSION_STAMP = $(OBJ_DIR)/.version
 ifneq ($(MAKECMDGOALS),clean)
-$(shell mkdir -p '$(OBJ_DIR)' && [ "$$(cat '$(VERSION_STAMP)' 2>/dev/null)" = '$(ZKSU_VERSION) $(MIN_APATCH_VERSION) $(MIN_KSU_VERSION) $(MIN_MAGISK_VERSION)' ] || printf '%s\n' '$(ZKSU_VERSION) $(MIN_APATCH_VERSION) $(MIN_KSU_VERSION) $(MIN_MAGISK_VERSION)' > '$(VERSION_STAMP)')
+$(shell mkdir -p '$(OBJ_DIR)' && [ "$$(cat '$(VERSION_STAMP)' 2>/dev/null)" = '$(ZKSU_VERSION) $(MIN_APATCH_VERSION) $(MIN_KSU_VERSION) $(MIN_MAGISK_VERSION) $(API_LEVEL) $(NDK_PATH) $(CC)' ] || printf '%s\n' '$(ZKSU_VERSION) $(MIN_APATCH_VERSION) $(MIN_KSU_VERSION) $(MIN_MAGISK_VERSION) $(API_LEVEL) $(NDK_PATH) $(CC)' > '$(VERSION_STAMP)')
 endif
 
 ifeq ($(BUILD_TYPE),release)
@@ -57,7 +57,7 @@ clean:
 # INFO: Also written here when missing, as after a clean in the same call
 $(VERSION_STAMP):
 	@mkdir -p $(dir $@)
-	@printf '%s\n' '$(ZKSU_VERSION) $(MIN_APATCH_VERSION) $(MIN_KSU_VERSION) $(MIN_MAGISK_VERSION)' > $@
+	@printf '%s\n' '$(ZKSU_VERSION) $(MIN_APATCH_VERSION) $(MIN_KSU_VERSION) $(MIN_MAGISK_VERSION) $(API_LEVEL) $(NDK_PATH) $(CC)' > $@
 
 $(OBJ_DIR)/%.o: src/%.c Makefile ../common.mk $(VERSION_STAMP)
 	@mkdir -p $(dir $@)

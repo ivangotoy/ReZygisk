@@ -8,10 +8,10 @@ OBJ_DIR = $(OBJ_ROOT)/$(ARCH)
 
 ZKSU_VERSION ?= $(VER_NAME)-$(VER_CODE)-$(COMMIT_HASH)-$(BUILD_TYPE)
 
-# INFO: Rewritten only when the embedded version changes, so the objects follow it
+# INFO: Rewritten only when the embedded version or the toolchain (API level, NDK, compiler) changes, so the objects follow it
 VERSION_STAMP = $(OBJ_DIR)/.version
 ifneq ($(MAKECMDGOALS),clean)
-$(shell mkdir -p '$(OBJ_DIR)' && [ "$$(cat '$(VERSION_STAMP)' 2>/dev/null)" = '$(ZKSU_VERSION)' ] || printf '%s\n' '$(ZKSU_VERSION)' > '$(VERSION_STAMP)')
+$(shell mkdir -p '$(OBJ_DIR)' && [ "$$(cat '$(VERSION_STAMP)' 2>/dev/null)" = '$(ZKSU_VERSION) $(API_LEVEL) $(NDK_PATH) $(CC)' ] || printf '%s\n' '$(ZKSU_VERSION) $(API_LEVEL) $(NDK_PATH) $(CC)' > '$(VERSION_STAMP)')
 endif
 
 ifeq ($(BUILD_TYPE),release)
@@ -78,16 +78,16 @@ clean:
 # INFO: Also written here when missing, as after a clean in the same call
 $(VERSION_STAMP):
 	@mkdir -p $(dir $@)
-	@printf '%s\n' '$(ZKSU_VERSION)' > $@
+	@printf '%s\n' '$(ZKSU_VERSION) $(API_LEVEL) $(NDK_PATH) $(CC)' > $@
 
-# INFO: Rebuilt whole (-B) when a file of its submodule changes
-$(PLTI_LIB): $(PLTI_DIR)/Makefile $(shell find $(PLTI_DIR)/src -type f 2>/dev/null)
+# INFO: Rebuilt whole (-B) when a file of its submodule or the stamp (version, toolchain) changes
+$(PLTI_LIB): $(PLTI_DIR)/Makefile $(VERSION_STAMP) $(shell find $(PLTI_DIR)/src -type f 2>/dev/null)
 	@mkdir -p $(dir $@)
 	$(MAKE) -B -C $(PLTI_DIR) BUILD_TYPE=$(BUILD_TYPE) ARCH=$(ARCH) \
 		NDK_PATH=$(NDK_PATH) API_LEVEL=$(API_LEVEL)              \
 		out=$(BUILD_DIR)/obj/$(BUILD_TYPE)/plti/$(ARCH)
 
-$(CSOLOADER_LIB): $(CSOLOADER_DIR)/Makefile $(shell find $(CSOLOADER_DIR)/src $(CSOLOADER_DIR)/include -type f 2>/dev/null)
+$(CSOLOADER_LIB): $(CSOLOADER_DIR)/Makefile $(VERSION_STAMP) $(shell find $(CSOLOADER_DIR)/src $(CSOLOADER_DIR)/include -type f 2>/dev/null)
 	@mkdir -p $(dir $@)
 	$(MAKE) -B -C $(CSOLOADER_DIR) BUILD_TYPE=$(BUILD_TYPE) ARCH=$(ARCH) \
 		NDK_PATH=$(NDK_PATH) API_LEVEL=$(API_LEVEL)                   \

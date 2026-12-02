@@ -13,7 +13,7 @@ ZKSU_VERSION = $(VER_NAME)-$(VER_CODE)-$(COMMIT_HASH)-$(BUILD_TYPE)
 VERSION_STAMP = $(BUILD_DIR)/version-$(BUILD_TYPE)
 # INFO: With the settings that reach the binaries or the module files, so that
 #         one given on the command line redoes the stamps too
-STAMP_TEXT = $(ZKSU_VERSION) $(MIN_APATCH_VERSION) $(MIN_KSU_VERSION) $(MIN_KSUD_VERSION) $(MIN_MAGISK_VERSION) $(MODULE_ID) $(MODULE_NAME) $(ARCHS)
+STAMP_TEXT = $(ZKSU_VERSION) $(MIN_APATCH_VERSION) $(MIN_KSU_VERSION) $(MIN_KSUD_VERSION) $(MIN_MAGISK_VERSION) $(MODULE_ID) $(MODULE_NAME) $(ARCHS) $(API_LEVEL) $(NDK_PATH) $(CC)
 ifeq ($(filter clean,$(MAKECMDGOALS)),)
 $(shell mkdir -p '$(BUILD_DIR)' && [ "$$(cat '$(VERSION_STAMP)' 2>/dev/null)" = '$(STAMP_TEXT)' ] || printf '%s\n' '$(STAMP_TEXT)' > '$(VERSION_STAMP)')
 endif

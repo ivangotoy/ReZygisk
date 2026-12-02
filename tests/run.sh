@@ -835,6 +835,10 @@ for part in loader zygiskd; do
     mk_skip "make $part: an edited common.mk rebuilds the objects"
     mk_skip "make $part: clean leaves no build dir behind"
     mk_skip "make $part: clean and a build in one call still builds"
+    mk_skip "make $part: the same version and toolchain rebuild nothing"
+    mk_skip "make $part: another API level rebuilds the objects"
+    mk_skip "make $part: another NDK rebuilds the objects"
+    mk_skip "make $part: another compiler rebuilds the objects"
     continue
   fi
   mk_tree "mk-$part-hdr" "$part"; mk_make v1 "$MK_OBJ"; mk_backdate; touch "$MK_DIR/$MK_HDR"; mk_make v1 "$MK_OBJ"
@@ -847,6 +851,15 @@ for part in loader zygiskd; do
   check "make $part: clean leaves no build dir behind" test ! -e "$C/b"
   mk_tree "mk-$part-cleanbuild" "$part"; mk_make v1 clean "$MK_OBJ"
   check "make $part: clean and a build in one call still builds" test -f "$MK_OBJ"
+  # the toolchain reaches every object: another one given on the command line rebuilds them
+  mk_tree "mk-$part-same" "$part"; mk_make v1 "$MK_OBJ"; mk_backdate; mk_make v1 "$MK_OBJ"
+  expect_eq "make $part: the same version and toolchain rebuild nothing" 1 "$(mk_builds)"
+  mk_tree "mk-$part-api" "$part"; mk_make v1 "$MK_OBJ"; mk_backdate; mk_make v1 "$MK_OBJ" API_LEVEL=30
+  expect_eq "make $part: another API level rebuilds the objects" 2 "$(mk_builds)"
+  mk_tree "mk-$part-ndk" "$part"; mk_make v1 "$MK_OBJ"; mk_backdate; mk_make v1 "$MK_OBJ" NDK_PATH="$C/example-ndk"
+  expect_eq "make $part: another NDK rebuilds the objects" 2 "$(mk_builds)"
+  mk_tree "mk-$part-cc" "$part"; mk_make v1 "$MK_OBJ"; mk_backdate; cp "$S/cc" "$S/cc2"; mk_make v1 "$MK_OBJ" CC="$S/cc2"
+  expect_eq "make $part: another compiler rebuilds the objects" 2 "$(mk_builds)"
 done
 
 # module step: a copy that fails for an arch that is not the last stops the step (a for loop
@@ -906,11 +919,24 @@ if have make; then
   printf 'int p;\n' > "$MK_DIR/src/external/plti/src/plti.c"
   printf 'all:\n\t@mkdir -p $(out) && echo built >> $(out)/../built.log && : > $(out)/libplti.a\n' > "$MK_DIR/src/external/plti/Makefile"
   LIB="$C/b/obj/debug/plti/x86_64/libplti.a"
-  mk_make v1 "$LIB"; old "$LIB" "$MK_DIR/src/external/plti/Makefile"; touch "$MK_DIR/src/external/plti/src/plti.c"; mk_make v1 "$LIB"
+  mk_make v1 "$LIB"; old "$LIB" "$MK_DIR/src/external/plti/Makefile" "$C/b/obj/debug/loader/x86_64/.version"; touch "$MK_DIR/src/external/plti/src/plti.c"; mk_make v1 "$LIB"
   built=0; [ -f "$C/b/obj/debug/plti/built.log" ] && built=$(wc -l < "$C/b/obj/debug/plti/built.log" | tr -d ' ')
   expect_eq "make loader: an edited submodule source rebuilds its library" 2 "$built"
+  # and the toolchain: another API level rebuilds it, the same one does not
+  mk_tree mk-plti-api loader; LIB="$C/b/obj/debug/plti/x86_64/libplti.a"
+  mkdir -p "$MK_DIR/src/external/plti/src"
+  printf 'int p;\n' > "$MK_DIR/src/external/plti/src/plti.c"
+  printf 'all:\n\t@mkdir -p $(out) && echo built >> $(out)/../built.log && : > $(out)/libplti.a\n' > "$MK_DIR/src/external/plti/Makefile"
+  mk_lib_old() { old "$LIB" "$MK_DIR/src/external/plti/Makefile" "$MK_DIR/src/external/plti/src/plti.c" "$C/b/obj/debug/loader/x86_64/.version"; }
+  mk_lib_built() { if [ -f "$C/b/obj/debug/plti/built.log" ]; then wc -l < "$C/b/obj/debug/plti/built.log" | tr -d ' '; else echo 0; fi; }
+  mk_make v1 "$LIB"; mk_lib_old; mk_make v1 "$LIB"
+  expect_eq "make loader: a submodule library stays built for the same toolchain" 1 "$(mk_lib_built)"
+  mk_lib_old; mk_make v1 "$LIB" API_LEVEL=30
+  expect_eq "make loader: another API level rebuilds a submodule library" 2 "$(mk_lib_built)"
 else
   mk_skip "make loader: an edited submodule source rebuilds its library"
+  mk_skip "make loader: a submodule library stays built for the same toolchain"
+  mk_skip "make loader: another API level rebuilds a submodule library"
 fi
 
 # top Makefile: a new version (a new commit) makes every stamp out of date
@@ -940,6 +966,14 @@ if have make; then
     minv="$minv $( (cd "$TOP" && make -q BUILD_DIR="$TOP/build" BUILD_TYPE=debug VER_CODE=1 COMMIT_HASH=test MIN_MAGISK_VERSION=27000 "$TOP/build/$st") >> "$C/out" 2>&1; echo $?)"
   done
   expect_eq "make: a minimum root version set on the command line makes the stamps out of date" " 1 1 1" "$minv"
+  # the same for another API level
+  mk_q 1 "$TOP/build/obj/debug/loader/.done" > /dev/null
+  touch -t 200001010000 "$TOP/build/version-debug"
+  apiv=""
+  for st in obj/debug/loader/.done obj/debug/zygiskd/.done module-debug.done; do
+    apiv="$apiv $( (cd "$TOP" && make -q BUILD_DIR="$TOP/build" BUILD_TYPE=debug VER_CODE=1 COMMIT_HASH=test API_LEVEL=30 "$TOP/build/$st") >> "$C/out" 2>&1; echo $?)"
+  done
+  expect_eq "make: an API level set on the command line makes the stamps out of date" " 1 1 1" "$apiv"
   # an edited top Makefile (it holds the module recipe) makes the module stamp out of date
   mk_q 1 "$TOP/build/obj/debug/loader/.done" > /dev/null
   find "$TOP" -type f -exec touch -t 200001010000 {} +
@@ -951,6 +985,7 @@ else
   mk_skip "make: the loader, zygiskd and module stamps stay up to date for the same version"
   mk_skip "make: a new version makes the loader, zygiskd and module stamps out of date"
   mk_skip "make: a minimum root version set on the command line makes the stamps out of date"
+  mk_skip "make: an API level set on the command line makes the stamps out of date"
   mk_skip "make: the module stamp stays up to date for an unchanged top Makefile"
   mk_skip "make: an edited top Makefile makes the module stamp out of date"
 fi
