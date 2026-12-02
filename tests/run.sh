@@ -139,10 +139,10 @@ else
   bad "workflow: release runs share one concurrency group, none cancelled" "$wf_conc"
 fi
 
-# the release floor sits above the versionCode already published (705); a fixed number, as CI
+# the release floor sits above the versionCode already published (736); a fixed number, as CI
 # rewrites update.json after every release
 conf_floor=$(sed -n 's/^VERSION_CODE_FLOOR=//p' "$R/.forgejo/module-ci.conf")
-expect_eq "module-ci.conf: VERSION_CODE_FLOOR is above the published 705" 706 "$conf_floor"
+expect_eq "module-ci.conf: VERSION_CODE_FLOOR is above the published 736" 737 "$conf_floor"
 
 echo "== README dependencies"
 # The build tools the Makefile runs and the third-party modules sign.py
