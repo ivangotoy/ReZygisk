@@ -56,13 +56,108 @@ void free_maps(struct maps_info *maps) { (void)maps; }
 static char plti_known[64][PATH_MAX];
 static int plti_known_count = 0;
 static int plti_not_elf = 0;
+
+/* PLTI model (plti_model set): the context keeps its hook table the way
+   plti.c does, and a remove behaves like plti_internal_remove_hook
+   (plti.c:470-499): each matching slot is restored and its names freed in
+   turn; when model_fail names the symbol, the restore of its last matching
+   slot fails after the earlier ones were freed, and the table is left as it
+   was. A freed name is only recorded, so a later read of it (the compare
+   of every remove) or a second free (plti_deinit) is counted instead of
+   reaching the allocator. */
+static bool plti_model = false;
+static const char *model_fail = NULL;
+static int model_fail_times = 0;
+static const void *model_freed[64];
+static int model_freed_count = 0, model_stale_reads = 0, model_double_frees = 0, model_deinits = 0;
+static char model_removed[16][64];
+static int model_removed_count = 0;
+
+static bool model_is_freed(const void *p) {
+  for (int i = 0; i < model_freed_count; i++) if (model_freed[i] == p) return true;
+
+  return false;
+}
+
+static void model_free(const void *p) {
+  if (model_is_freed(p)) model_double_frees++;
+  else if (model_freed_count < 64) model_freed[model_freed_count++] = p;
+}
+
+static void model_add(struct plti *c, const char *l, const char *n) {
+  c->hooks = realloc(c->hooks, (c->hook_count + 1) * sizeof(*c->hooks));
+  c->hooks[c->hook_count].lib_name = strdup(l);
+  c->hooks[c->hook_count].name = strdup(n);
+  c->hooks[c->hook_count].address = (void *)(uintptr_t)(c->hook_count + 1);
+  c->hook_count++;
+}
+
+static bool model_remove(struct plti *c, const char *l, const char *n) {
+  bool match[64] = { false };
+  size_t matching = 0;
+  for (size_t i = 0; i < c->hook_count && i < 64; i++) {
+    if (model_is_freed(c->hooks[i].lib_name) || model_is_freed(c->hooks[i].name)) { model_stale_reads++; continue; }
+    if (strcmp(c->hooks[i].lib_name, l) != 0 || strcmp(c->hooks[i].name, n) != 0) continue;
+
+    match[i] = true;
+    matching++;
+  }
+  if (matching == 0) return false;
+
+  bool fail = model_fail && strcmp(model_fail, n) == 0 && model_fail_times > 0;
+  if (fail) model_fail_times--;
+
+  size_t seen = 0;
+  for (size_t i = 0; i < c->hook_count && i < 64; i++) {
+    if (!match[i]) continue;
+    if (fail && ++seen == matching) return false;
+
+    model_free(c->hooks[i].lib_name);
+    model_free(c->hooks[i].name);
+  }
+
+  size_t kept = 0;
+  for (size_t i = 0; i < c->hook_count && i < 64; i++) if (!match[i]) c->hooks[kept++] = c->hooks[i];
+  c->hook_count = kept;
+  if (model_removed_count < 16) snprintf(model_removed[model_removed_count++], 64, "%s", n);
+
+  return true;
+}
+
+static bool model_was_removed(const char *n) {
+  for (int i = 0; i < model_removed_count; i++) if (strcmp(model_removed[i], n) == 0) return true;
+
+  return false;
+}
+
+static void model_reset(void) {
+  plti_model = true;
+  memset(&plti_ctx, 0, sizeof(plti_ctx));
+  model_fail = NULL;
+  model_fail_times = 0;
+  model_freed_count = model_stale_reads = model_double_frees = model_deinits = model_removed_count = 0;
+}
+
 bool plti_add_hook(struct plti *c, const char *l, const char *n, void *cb, void **b) {
-  (void)c; (void)n; (void)cb; (void)b;
+  (void)cb; (void)b;
+  if (plti_model) { model_add(c, l, n); return true; }
   for (int i = 0; i < plti_known_count; i++) if (strcmp(plti_known[i], l) == 0) return true;
 
   return false;
 }
-bool plti_deinit(struct plti *c) { (void)c; return true; }
+bool plti_deinit(struct plti *c) {
+  if (!plti_model) return true;
+
+  model_deinits++;
+  for (size_t i = 0; i < c->hook_count; i++) {
+    model_free(c->hooks[i].lib_name);
+    model_free(c->hooks[i].name);
+  }
+  c->hooks = NULL;
+  c->hook_count = 0;
+
+  return true;
+}
 bool plti_add_lib(struct plti *c, const char *l) { (void)c; (void)l; return false; }
 int parse_int(const char *s) { return atoi(s); }
 bool rezygiskd_update_mns(enum mount_namespace_state s, char *b, size_t n) { (void)s; (void)b; (void)n; return false; }
@@ -73,8 +168,8 @@ static size_t companion_index = SIZE_MAX, module_dir_index = SIZE_MAX;
 int rezygiskd_get_module_dir(size_t i) { module_dir_index = i; return -1; }
 int rezygiskd_connect_companion(size_t i) { companion_index = i; return -1; }
 const char *read_std_string(const void *p) { (void)p; return ""; }
-bool plti_remove_hook_by_prefix(struct plti *c, const char *l, const char *n, void **o) { (void)c; (void)l; (void)n; (void)o; return false; }
-bool plti_remove_hook(struct plti *c, const char *l, const char *n, void **o) { (void)c; (void)l; (void)n; (void)o; return false; }
+bool plti_remove_hook_by_prefix(struct plti *c, const char *l, const char *n, void **o) { (void)o; return plti_model && model_remove(c, l, n); }
+bool plti_remove_hook(struct plti *c, const char *l, const char *n, void **o) { (void)o; return plti_model && model_remove(c, l, n); }
 bool plti_init(struct plti *c) { (void)c; return false; }
 bool plti_add_manual_lib(struct plti *c, const char *p, uintptr_t b) {
   (void)c;
@@ -645,6 +740,61 @@ static int test_module_map_uses_loaded_base(void) {
   return 1;
 }
 
+/* the unloader hook of a zygote child: the own PLT hooks are removed, then
+   PLTI is released (plti_deinit) */
+static int t_setstacksize(void *target, size_t size) { (void)target; (void)size; return 0; }
+
+static int run_unloader(void) {
+  old_pthread_attr_setstacksize = t_setstacksize;
+  enable_unloader = true;
+  should_unmap_zygisk = true;
+  zygisk_modules = NULL;
+
+  pthread_attr_t attr;
+
+  return new_pthread_attr_setstacksize(&attr, 0);
+}
+
+/* fork has two slots and the restore of the second fails: PLTI freed the
+   names of the first and kept them in its table */
+static int test_failed_unhook_frees_names_once(void) {
+  model_reset();
+  model_add(&plti_ctx, "libandroid_runtime.so", "fork");
+  model_add(&plti_ctx, "libandroid_runtime.so", "fork");
+  model_add(&plti_ctx, "libandroid_runtime.so", "strdup");
+  model_add(&plti_ctx, "libandroid_runtime.so", "_ZNK18FileDescriptorInfo14ReopenOrDetach");
+  model_add(&plti_ctx, "libart.so", "pthread_attr_setstacksize");
+  model_fail = "fork";
+  model_fail_times = 1;
+
+  run_unloader();
+
+  if (model_deinits == 1 && model_stale_reads == 0 && model_double_frees == 0 && !enable_unloader) return 0;
+
+  printf("deinit %d, freed names read %d, names freed twice %d, unloader %s\n", model_deinits, model_stale_reads, model_double_frees, enable_unloader ? "on" : "off");
+
+  return 1;
+}
+
+/* a symbol that was never hooked fails to unhook without freeing anything:
+   the hooks after it are still removed */
+static int test_unmatched_unhook_keeps_unhooking(void) {
+  model_reset();
+  model_add(&plti_ctx, "libandroid_runtime.so", "fork");
+  model_add(&plti_ctx, "libandroid_runtime.so", "fork");
+  model_add(&plti_ctx, "libandroid_runtime.so", "strdup");
+  model_add(&plti_ctx, "libart.so", "pthread_attr_setstacksize");
+
+  run_unloader();
+
+  if (model_was_removed("fork") && model_was_removed("strdup") && model_was_removed("pthread_attr_setstacksize") &&
+      model_deinits == 1 && model_stale_reads == 0 && model_double_frees == 0 && !enable_unloader) return 0;
+
+  printf("removed %d hooks, deinit %d, freed names read %d, names freed twice %d, unloader %s\n", model_removed_count, model_deinits, model_stale_reads, model_double_frees, enable_unloader ? "on" : "off");
+
+  return 1;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
@@ -665,6 +815,8 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "plt_commit_registers_library") == 0) return test_plt_commit_registers_library();
   if (strcmp(argv[1], "exempt_fd_without_fds_to_ignore") == 0) return test_exempt_fd_without_fds_to_ignore();
   if (strcmp(argv[1], "exempt_fd_result") == 0) return test_exempt_fd_result();
+  if (strcmp(argv[1], "failed_unhook_frees_names_once") == 0) return test_failed_unhook_frees_names_once();
+  if (strcmp(argv[1], "unmatched_unhook_keeps_unhooking") == 0) return test_unmatched_unhook_keeps_unhooking();
 
   return 2;
 }

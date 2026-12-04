@@ -1511,10 +1511,25 @@ static bool hook_register(const char *lib_name, const char *symbol, bool is_pref
 }
 
 static bool hook_unregister(const char *lib_name, const char *symbol, bool is_prefix, void **backup) {
+  size_t slots = 0;
+  for (size_t i = 0; i < plti_ctx.hook_count; i++) {
+    if (strcmp(plti_ctx.hooks[i].lib_name, lib_name) == 0 && strcmp(plti_ctx.hooks[i].name, symbol) == 0) slots++;
+  }
+
+  struct plti_hook *hooks = plti_ctx.hooks;
+
   if (!(is_prefix ? plti_remove_hook_by_prefix : plti_remove_hook)(&plti_ctx, lib_name, symbol, backup)) {
     LOGE("Failed to unregister plt_hook \"%s\" with PLTI", symbol);
 
     should_unmap_zygisk = false;
+
+    /* INFO: PLTI frees the names of the slots it restored before a later slot fails, but
+               keeps them in its table. Drop that table (leaked) so no later remove or
+               plti_deinit reads or frees them again. */
+    if (slots > 1 && plti_ctx.hooks == hooks) {
+      plti_ctx.hooks = NULL;
+      plti_ctx.hook_count = 0;
+    }
 
     return false;
   }

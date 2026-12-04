@@ -729,8 +729,10 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook plt_commit_registers_library "loader: an API v1-v3 PLT hook commit hands each matching library to PLTI at its ELF header before hooking it"
   c_test hook exempt_fd_without_fds_to_ignore "loader: an fd exempted on a fork variant without fds_to_ignore does not crash the app"
   c_test hook exempt_fd_result "loader: exemptFd (API v4) returns whether the fd stays open"
+  c_test hook failed_unhook_frees_names_once "loader: a PLT unhook that fails after PLTI freed earlier slots' names leaves no freed name to read or free again"
+  c_test hook unmatched_unhook_keeps_unhooking "loader: an unhook of a symbol that was never hooked still lets the later hooks be removed"
 else
-  CC_SKIPPED=$((CC_SKIPPED + 15))
+  CC_SKIPPED=$((CC_SKIPPED + 17))
   skip "loader: modules that fail to load are removed from zygiskd by their current index" "submodules not checked out (git submodule update --init)"
   skip "loader: after a removal zygiskd refused, a module asks for its own companion and module dir, not another module's" "submodules not checked out (git submodule update --init)"
   skip "loader: a module that never registers has no specialize hooks called (no stale table memory)" "submodules not checked out (git submodule update --init)"
@@ -746,6 +748,8 @@ else
   skip "loader: an API v1-v3 PLT hook commit hands each matching library to PLTI at its ELF header before hooking it" "submodules not checked out (git submodule update --init)"
   skip "loader: an fd exempted on a fork variant without fds_to_ignore does not crash the app" "submodules not checked out (git submodule update --init)"
   skip "loader: exemptFd (API v4) returns whether the fd stays open" "submodules not checked out (git submodule update --init)"
+  skip "loader: a PLT unhook that fails after PLTI freed earlier slots' names leaves no freed name to read or free again" "submodules not checked out (git submodule update --init)"
+  skip "loader: an unhook of a symbol that was never hooked still lets the later hooks be removed" "submodules not checked out (git submodule update --init)"
 fi
 
 # loader requests with a 200 ms ZYGISKD_PEER_TIMEOUT_MS
