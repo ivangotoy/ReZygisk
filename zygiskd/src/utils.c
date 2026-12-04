@@ -592,7 +592,7 @@ struct mountinfos {
   size_t length;
 };
 
-char *strndup(const char *restrict str, size_t length) {
+static char *copy_slice(const char *restrict str, size_t length) {
   char *restrict copy = malloc(length + 1);
   if (copy == NULL) return NULL;
 
@@ -699,13 +699,13 @@ bool parse_mountinfo(const char *restrict pid, struct mountinfos *restrict mount
     mounts->mounts[i].id = id;
     mounts->mounts[i].parent = parent;
     mounts->mounts[i].device = (dev_t)(makedev(maj, min));
-    mounts->mounts[i].root = strndup(line + root_start, (size_t)(root_end - root_start));
+    mounts->mounts[i].root = copy_slice(line + root_start, (size_t)(root_end - root_start));
     if (mounts->mounts[i].root == NULL) {
       LOGE("Failed to allocate memory for root");
 
       goto cleanup_mount_allocs;
     }
-    mounts->mounts[i].target = strndup(line + target_start, (size_t)(target_end - target_start));
+    mounts->mounts[i].target = copy_slice(line + target_start, (size_t)(target_end - target_start));
     if (mounts->mounts[i].target == NULL) {
       LOGE("Failed to allocate memory for target");
 
@@ -713,7 +713,7 @@ bool parse_mountinfo(const char *restrict pid, struct mountinfos *restrict mount
     }
     /* INFO: The path umount2 gets */
     unescape_mount_path(mounts->mounts[i].target);
-    mounts->mounts[i].vfs_option = strndup(line + vfs_option_start, (size_t)(vfs_option_end - vfs_option_start));
+    mounts->mounts[i].vfs_option = copy_slice(line + vfs_option_start, (size_t)(vfs_option_end - vfs_option_start));
     if (mounts->mounts[i].vfs_option == NULL) {
       LOGE("Failed to allocate memory for vfs_option");
 
@@ -722,19 +722,19 @@ bool parse_mountinfo(const char *restrict pid, struct mountinfos *restrict mount
     mounts->mounts[i].optional.shared = shared;
     mounts->mounts[i].optional.master = master;
     mounts->mounts[i].optional.propagate_from = propagate_from;
-    mounts->mounts[i].type = strndup(line + type_start, (size_t)(type_end - type_start));
+    mounts->mounts[i].type = copy_slice(line + type_start, (size_t)(type_end - type_start));
     if (mounts->mounts[i].type == NULL) {
       LOGE("Failed to allocate memory for type");
 
       goto cleanup_vfs_option;
     }
-    mounts->mounts[i].source = strndup(line + source_start, (size_t)(source_end - source_start));
+    mounts->mounts[i].source = copy_slice(line + source_start, (size_t)(source_end - source_start));
     if (mounts->mounts[i].source == NULL) {
       LOGE("Failed to allocate memory for source");
 
       goto cleanup_type;
     }
-    mounts->mounts[i].fs_option = strndup(line + fs_option_start, (size_t)(fs_option_end - fs_option_start));
+    mounts->mounts[i].fs_option = copy_slice(line + fs_option_start, (size_t)(fs_option_end - fs_option_start));
     if (mounts->mounts[i].fs_option == NULL) {
       LOGE("Failed to allocate memory for fs_option");
 

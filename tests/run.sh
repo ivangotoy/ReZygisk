@@ -549,6 +549,19 @@ c_test zygiskd_utils mns_unknown_state_refused "zygiskd save_mns_fd: an unknown 
 c_test zygiskd_utils saved_ns_fd_cloexec "zygiskd save_mns_fd: the saved namespace fd is closed on exec"
 c_test zygiskd_utils mounted_ns_logs_no_error "zygiskd save_mns_fd: success logs no error"
 
+# module companion code is loaded into the zygiskd executable: a libc function that utils.c
+# defines again would be exported and replace libc's for that code
+_libc_def="zygiskd utils.c: defines no global libc function (strndup) that module code would call instead of libc's"
+if ! have "$CC_BIN" || ! have nm; then
+  CC_SKIPPED=$((CC_SKIPPED + 1)); skip "$_libc_def" "no C compiler $CC_BIN or nm"
+elif ! out=$("$CC_BIN" -std=gnu2x -D_GNU_SOURCE -w -I"$R/tests/c/include" -I"$R/zygiskd/src" -I"$R/zygiskd/src/root_impl" -c "$R/zygiskd/src/utils.c" -o "$W/zygiskd_utils.o" 2>&1); then
+  bad "$_libc_def" "compile failed: $out"
+else
+  _defs=$(nm -g --defined-only "$W/zygiskd_utils.o" | awk '{ print $NF }')
+  if ! printf '%s\n' "$_defs" | grep -qx parse_mountinfo; then bad "$_libc_def" "nm lists no parse_mountinfo: $_defs"
+  else expect_eq "$_libc_def" "" "$(printf '%s\n' "$_defs" | grep -x 'strn\{0,1\}dup')"; fi
+fi
+
 # helpers with a 200 ms ZYGISKD_PEER_TIMEOUT_MS
 c_build zygiskd_utils_timeout "$R/tests/c/zygiskd_utils_test.c" -DZYGISKD_PEER_TIMEOUT_MS=200
 c_test zygiskd_utils_timeout exec_output "zygiskd exec_command: returns the output"
