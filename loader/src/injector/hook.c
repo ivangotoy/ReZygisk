@@ -1562,7 +1562,15 @@ void hook_functions(void) {
   PLT_HOOK_REGISTER_SYM("libandroid_runtime.so", "_ZNK18FileDescriptorInfo14ReopenOrDetach", _ZNK18FileDescriptorInfo14ReopenOrDetach, true);
 }
 
+/* INFO: Set once hook_unloader ran to its end; property_get_hooked when its
+           unhook there failed, so property_get still calls it and the
+           unloader must remove that hook before libzygisk.so is unmapped. */
+static bool unloader_hooked = false;
+static bool property_get_hooked = false;
+
 static void hook_unloader(void) {
+  if (unloader_hooked) return;
+
   if (!plti_add_lib(&plti_ctx, "libart.so")) {
     LOGE("Failed to add libart.so to PLTI");
 
@@ -1571,7 +1579,8 @@ static void hook_unloader(void) {
 
   PLT_HOOK_REGISTER("libart.so", pthread_attr_setstacksize, false);
 
-  PLT_HOOK_UNREGISTER("libandroid_runtime.so", property_get, false);
+  property_get_hooked = !PLT_HOOK_UNREGISTER("libandroid_runtime.so", property_get, false);
+  unloader_hooked = true;
 
   /* INFO: Load modules early on (before system server fork) to spread through all Zygotes */
   if (!load_modules_only()) {
@@ -1582,6 +1591,7 @@ static void hook_unloader(void) {
 }
 
 static void unhook_functions(void) {
+  if (property_get_hooked) property_get_hooked = !PLT_HOOK_UNREGISTER("libandroid_runtime.so", property_get, false);
   PLT_HOOK_UNREGISTER("libandroid_runtime.so", fork, false);
   PLT_HOOK_UNREGISTER("libandroid_runtime.so", strdup, false);
   PLT_HOOK_UNREGISTER_SYM("libandroid_runtime.so", "_ZNK18FileDescriptorInfo14ReopenOrDetach", _ZNK18FileDescriptorInfo14ReopenOrDetach, true);

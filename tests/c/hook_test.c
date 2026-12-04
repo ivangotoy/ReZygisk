@@ -158,7 +158,7 @@ bool plti_deinit(struct plti *c) {
 
   return true;
 }
-bool plti_add_lib(struct plti *c, const char *l) { (void)c; (void)l; return false; }
+bool plti_add_lib(struct plti *c, const char *l) { (void)c; (void)l; return plti_model; }
 int parse_int(const char *s) { return atoi(s); }
 bool rezygiskd_update_mns(enum mount_namespace_state s, char *b, size_t n) { (void)s; (void)b; (void)n; return false; }
 static int flags_requests = 0;
@@ -186,8 +186,10 @@ bool csoloader_abandon(struct csoloader *lib) { (void)lib; return true; }
 static char module_paths[3][PATH_MAX];
 static size_t removed[8];
 static int removed_count = 0;
+static int module_reads = 0;
 
 bool rezygiskd_read_modules(struct zygisk_modules *modules) {
+  module_reads++;
   modules->modules_count = 3;
   modules->modules = malloc(3 * sizeof(char *));
   for (int i = 0; i < 3; i++) modules->modules[i] = strdup(module_paths[i]);
@@ -795,6 +797,59 @@ static int test_unmatched_unhook_keeps_unhooking(void) {
   return 1;
 }
 
+/* zygote: property_get calls the unloader setup, which unhooks property_get.
+   The module paths stay empty: no module loads, each read is only counted. */
+static int t_property_get(const char *key, char *value, const char *default_value) { (void)key; (void)value; (void)default_value; return 0; }
+
+static void zygote_init_hooks(void) {
+  model_reset();
+  model_add(&plti_ctx, "libandroid_runtime.so", "fork");
+  model_add(&plti_ctx, "libandroid_runtime.so", "strdup");
+  model_add(&plti_ctx, "libandroid_runtime.so", "property_get");
+  model_add(&plti_ctx, "libandroid_runtime.so", "_ZNK18FileDescriptorInfo14ReopenOrDetach");
+  old_property_get = t_property_get;
+  module_reads = 0;
+}
+
+/* the unhook of property_get fails in zygote and again in the child: later
+   property_get calls do not load the modules again, and the child does not
+   unmap libzygisk.so while property_get is still hooked into it */
+static int test_property_get_unhook_fails(void) {
+  zygote_init_hooks();
+  model_fail = "property_get";
+  model_fail_times = 2;
+
+  char value[92];
+  new_property_get("ro.example", value, "");
+  new_property_get("ro.example", value, "");
+
+  run_unloader();
+
+  bool unmapped = enable_unloader;
+  if (module_reads == 1 && (!unmapped || model_was_removed("property_get"))) return 0;
+
+  printf("modules read %d times, libzygisk.so %s, property_get hook %s\n", module_reads, unmapped ? "unmapped" : "kept", model_was_removed("property_get") ? "removed" : "still in place");
+
+  return 1;
+}
+
+/* the unhook of property_get succeeds in zygote: the child's unloader
+   removes the other hooks and unmaps libzygisk.so */
+static int test_property_get_unhooked_once(void) {
+  zygote_init_hooks();
+
+  char value[92];
+  new_property_get("ro.example", value, "");
+
+  run_unloader();
+
+  if (module_reads == 1 && model_removed_count == 5 && enable_unloader && model_stale_reads == 0) return 0;
+
+  printf("modules read %d times, %d hooks removed, libzygisk.so %s\n", module_reads, model_removed_count, enable_unloader ? "unmapped" : "kept");
+
+  return 1;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
@@ -817,6 +872,8 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "exempt_fd_result") == 0) return test_exempt_fd_result();
   if (strcmp(argv[1], "failed_unhook_frees_names_once") == 0) return test_failed_unhook_frees_names_once();
   if (strcmp(argv[1], "unmatched_unhook_keeps_unhooking") == 0) return test_unmatched_unhook_keeps_unhooking();
+  if (strcmp(argv[1], "property_get_unhook_fails") == 0) return test_property_get_unhook_fails();
+  if (strcmp(argv[1], "property_get_unhooked_once") == 0) return test_property_get_unhooked_once();
 
   return 2;
 }

@@ -731,8 +731,10 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook exempt_fd_result "loader: exemptFd (API v4) returns whether the fd stays open"
   c_test hook failed_unhook_frees_names_once "loader: a PLT unhook that fails after PLTI freed earlier slots' names leaves no freed name to read or free again"
   c_test hook unmatched_unhook_keeps_unhooking "loader: an unhook of a symbol that was never hooked still lets the later hooks be removed"
+  c_test hook property_get_unhook_fails "loader: a property_get unhook that fails in zygote neither loads the modules again nor lets a child unmap libzygisk.so under that hook"
+  c_test hook property_get_unhooked_once "loader: a property_get unhooked in zygote leaves the child unloader to remove the other hooks and unmap libzygisk.so"
 else
-  CC_SKIPPED=$((CC_SKIPPED + 17))
+  CC_SKIPPED=$((CC_SKIPPED + 19))
   skip "loader: modules that fail to load are removed from zygiskd by their current index" "submodules not checked out (git submodule update --init)"
   skip "loader: after a removal zygiskd refused, a module asks for its own companion and module dir, not another module's" "submodules not checked out (git submodule update --init)"
   skip "loader: a module that never registers has no specialize hooks called (no stale table memory)" "submodules not checked out (git submodule update --init)"
@@ -750,6 +752,8 @@ else
   skip "loader: exemptFd (API v4) returns whether the fd stays open" "submodules not checked out (git submodule update --init)"
   skip "loader: a PLT unhook that fails after PLTI freed earlier slots' names leaves no freed name to read or free again" "submodules not checked out (git submodule update --init)"
   skip "loader: an unhook of a symbol that was never hooked still lets the later hooks be removed" "submodules not checked out (git submodule update --init)"
+  skip "loader: a property_get unhook that fails in zygote neither loads the modules again nor lets a child unmap libzygisk.so under that hook" "submodules not checked out (git submodule update --init)"
+  skip "loader: a property_get unhooked in zygote leaves the child unloader to remove the other hooks and unmap libzygisk.so" "submodules not checked out (git submodule update --init)"
 fi
 
 # loader requests with a 200 ms ZYGISKD_PEER_TIMEOUT_MS
