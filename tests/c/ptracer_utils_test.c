@@ -281,10 +281,52 @@ static int test_fork_ok_sigchld_ignored(void) {
   return test_fork_ok();
 }
 
+/* stdout is a file with its own buffer, holding a line not yet written (the
+   monitor's banner): only the caller writes it, never the intermediate child */
+static int test_fork_writes_pending_output_once(void) {
+  char path[PATH_MAX];
+  snprintf(path, sizeof(path), "%s/out", getenv("TEST_DIR") ? getenv("TEST_DIR") : ".");
+  mkdir(getenv("TEST_DIR") ? getenv("TEST_DIR") : ".", 0700);
+
+  pid_t pid = fork();
+  if (pid < 0) return 2;
+  if (pid == 0) {
+    if (!freopen(path, "w", stdout)) _exit(2);
+    static char buf[4096];
+    setvbuf(stdout, buf, _IOFBF, sizeof(buf));
+    printf("The ReZygisk Tracer test\n");
+
+    int ret = fork_dont_care();
+    if (ret == 0) _exit(0);
+
+    fflush(stdout);
+    _exit(ret > 0 ? 0 : 3);
+  }
+
+  int status;
+  if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return 2;
+
+  FILE *f = fopen(path, "r");
+  if (!f) return 2;
+
+  int lines = 0;
+  char line[128];
+  while (fgets(line, sizeof(line), f)) lines++;
+  fclose(f);
+
+  if (lines == 1) return 0;
+
+  printf("pending line written %d times\n", lines);
+
+  return 1;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
   setvbuf(stdout, NULL, _IONBF, 0);
+
+  if (strcmp(argv[1], "fork_writes_pending_output_once") == 0) return test_fork_writes_pending_output_once();
 
   if (strcmp(argv[1], "fork_ok") == 0) return test_fork_ok();
   if (strcmp(argv[1], "made_up_write_stays_local") == 0) return test_made_up_write_stays_local();

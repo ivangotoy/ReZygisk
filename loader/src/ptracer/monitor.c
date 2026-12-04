@@ -488,7 +488,7 @@ static bool ensure_daemon_created(bool is_64bit) {
 
     PLOGE("exec ReZygiskd%s failed", is_64bit ? "64" : "32");
 
-    exit(1);
+    _exit(1);
   }
 
   status->supported = true;
@@ -844,7 +844,7 @@ void sigchld_listener_callback() {
                   PLOGE("exec");
 
                   kill(pid, SIGKILL);
-                  exit(1);
+                  _exit(1);
                 } else if (p == -1) {
                   PLOGE("fork");
 

@@ -334,7 +334,7 @@ int fork_dont_care() {
       /* INFO: Never return to the caller from the intermediate child */
       _exit(1);
     }
-    else if (pid > 0) exit(0);
+    else if (pid > 0) _exit(0);
   } else {
     int status;
     /* INFO: Only a child that is known to have failed counts: with SIGCHLD

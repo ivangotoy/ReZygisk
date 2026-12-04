@@ -696,6 +696,7 @@ c_test ptracer_utils fork_ok "zygisk-ptrace fork_dont_care: grandchild gets 0, c
 c_test ptracer_utils made_up_write_stays_local "test harness: writes into the made-up tracee never reach a real process"
 c_test ptracer_utils fork_ok_sigchld_ignored "zygisk-ptrace fork_dont_care: SIGCHLD ignored still gives the caller a pid"
 c_test ptracer_utils second_fork_fails "zygisk-ptrace fork_dont_care: failed second fork returns -1 to the caller only"
+c_test ptracer_utils fork_writes_pending_output_once "zygisk-ptrace fork_dont_care: output the caller has not written yet is written once, not again by the intermediate child"
 
 # tracer waits with short REZYGISK_TRACE_TIMEOUT_MS / REZYGISK_REMOTE_CALL_TIMEOUT_MS
 c_build ptracer_utils_timeout "$R/tests/c/ptracer_utils_test.c" -DREZYGISK_TRACE_TIMEOUT_MS=200 -DREZYGISK_REMOTE_CALL_TIMEOUT_MS=400
