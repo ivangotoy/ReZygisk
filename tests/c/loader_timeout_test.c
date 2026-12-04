@@ -119,10 +119,12 @@ static int request(enum peer_mode mode) {
   alarm(5);
 
   pid_t closed = start_peer(PEER_CLOSE);
+  if (closed <= 0) { printf("stand-in zygiskd did not start\n"); return 2; }
   uint32_t want = rezygiskd_get_process_flags(10123, "com.example.app");
   stop_peer(closed);
 
   pid_t peer = start_peer(mode);
+  if (peer <= 0) { printf("stand-in zygiskd did not start\n"); return 2; }
   double start = now();
   uint32_t got = rezygiskd_get_process_flags(10123, "com.example.app");
   double took = now() - start;
@@ -142,6 +144,7 @@ static int test_first_field_then_silent(void) {
   alarm(5);
 
   pid_t peer = start_peer(PEER_FIRST_FIELD);
+  if (peer <= 0) { printf("stand-in zygiskd did not start\n"); return 2; }
   struct rezygisk_info info;
   double start = now();
   rezygiskd_get_info(&info);
@@ -187,6 +190,7 @@ static int test_backlog_full(void) {
   alarm(5);
 
   pid_t peer = start_peer(PEER_NO_ACCEPT);
+  if (peer <= 0) { printf("stand-in zygiskd did not start\n"); return 2; }
   int fill[4];
   for (int i = 0; i < 4; i++) {
     fill[i] = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0);
