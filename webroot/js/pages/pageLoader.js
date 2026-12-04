@@ -684,7 +684,7 @@ window.addEventListener('error', function (event) {
   console.error('Unhandled error:', event.error)
 
   const text = `Error: ${event.message}\n\n${event.error && event.error.stack ? event.error.stack : ''}`
-  exec(`printf '%s\\n' ${shellQuote(text)} > /data/adb/rezygisk/webui_error.log`)
+  exec(`printf '%s\\n' ${shellQuote(text)} > /data/adb/rezygisk/webui_error.log`).catch(() => {})
 })
 
 window.addEventListener('unhandledrejection', function (event) {
@@ -693,7 +693,7 @@ window.addEventListener('unhandledrejection', function (event) {
   console.error('Unhandled promise rejection:', event.reason)
 
   const text = `Error (Unhandled Rejection): ${event.reason}\n\n${event.reason && event.reason.stack ? event.reason.stack : ''}`
-  exec(`printf '%s\\n' ${shellQuote(text)} > /data/adb/rezygisk/webui_error.log`)
+  exec(`printf '%s\\n' ${shellQuote(text)} > /data/adb/rezygisk/webui_error.log`).catch(() => {})
 })
 
 window.addEventListener('popstate', async () => {

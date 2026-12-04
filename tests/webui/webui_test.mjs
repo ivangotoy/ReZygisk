@@ -466,6 +466,23 @@ switch (testCase) {
     if (opened.length !== 1) fail(`link opened ${opened.length} times: ${JSON.stringify(opened)}`)
     break
   }
+  case 'error_log_exec_throws': {
+    // exec of the log command fails outright: the error and rejection handlers leave no
+    // rejection of their own (each would fire the rejection handler again, without end)
+    await settle()
+    rejections.length = 0
+    const plainExec = ksu.exec
+    let logCalls = 0
+    ksu.exec = (command, options, callback) => {
+      if (command.includes('webui_error.log')) { logCalls++; throw new Error('exec unavailable') }
+      return plainExec(command, options, callback)
+    }
+    for (const fn of handlers.error || []) fn({ message: 'example error', error: null })
+    for (const fn of handlers.unhandledrejection || []) fn({ reason: 'example reason' })
+    await settle()
+    if (logCalls !== 2 || rejections.length !== 0) fail(`log commands ${logCalls}, rejections left unhandled ${rejections.length}`)
+    break
+  }
   case 'language_switch_retranslates': {
     // solveStrings, hotReloadStrings and getStrings cut from the real pageLoader.js run on every
     // shipped template: a page shown in language A and re-translated to B reads as the same
