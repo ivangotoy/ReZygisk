@@ -977,6 +977,23 @@ else
   mk_skip "make loader: another API level rebuilds a submodule library"
 fi
 
+# loader/Makefile run on its own (no BUILD_DIR from the top Makefile): the submodule library is
+# built where the loader links it from, the build dir next to loader/, not inside the submodule
+if have make; then
+  mk_tree mk-plti-standalone loader
+  mkdir -p "$MK_DIR/src/external/plti/src"
+  printf 'int p;\n' > "$MK_DIR/src/external/plti/src/plti.c"
+  printf 'all:\n\t@mkdir -p $(out) && : > $(out)/libplti.a\n' > "$MK_DIR/src/external/plti/Makefile"
+  # a goal read after the real Makefile: only the submodule library is built
+  printf 'plti-only: $(PLTI_LIB)\n' > "$C/plti-only.mk"
+  (cd "$MK_DIR" && CC_LOG="$C/cc.log" make -s BUILD_TYPE=debug ARCH=x86_64 CC="$S/cc" ZKSU_VERSION=v1 VER_CODE=1 COMMIT_HASH=test \
+    -f Makefile -f "$C/plti-only.mk" plti-only) >> "$C/out" 2>&1
+  _got="linked-from=$([ -f "$C/build/obj/debug/plti/x86_64/libplti.a" ] && echo built || echo missing) in-submodule=$([ -e "$MK_DIR/src/external/build" ] && echo yes || echo no)"
+  expect_eq "make loader: run on its own, the submodule library is built where the loader links it from" "linked-from=built in-submodule=no" "$_got"
+else
+  mk_skip "make loader: run on its own, the submodule library is built where the loader links it from"
+fi
+
 # top Makefile: a new version (a new commit) makes every stamp out of date
 if have make; then
   new_case mk-top

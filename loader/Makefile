@@ -1,7 +1,7 @@
 ROOT_DIR := ..
 include ../common.mk
 
-BUILD_DIR ?= $(ROOT_DIR)/build
+override BUILD_DIR := $(abspath $(BUILD_DIR))
 
 OBJ_ROOT = $(BUILD_DIR)/obj/$(BUILD_TYPE)/loader
 OBJ_DIR = $(OBJ_ROOT)/$(ARCH)
