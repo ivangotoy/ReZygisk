@@ -734,7 +734,7 @@ static void api_plt_hook_exclude(const char *regex, const char *symbol) {
 }
 
 static bool api_plt_hook_commit(void) {
-  if (!g_ctx || g_ctx->register_info_count == 0) return false;
+  if (!g_ctx) return false;
 
   pthread_mutex_lock(&g_ctx->hook_info_lock);
 

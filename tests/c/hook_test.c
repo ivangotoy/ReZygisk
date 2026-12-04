@@ -710,6 +710,27 @@ static int test_plt_commit_registers_library(void) {
   return 1;
 }
 
+/* an API v1-v3 commit with nothing registered (only an exclusion) is no
+   error, like the v4 commit with an empty list; the exclusion is cleared */
+static int test_plt_commit_nothing_registered(void) {
+  static struct zygisk_context ctx;
+  memset(&ctx, 0, sizeof(ctx));
+  pthread_mutex_init(&ctx.hook_info_lock, NULL);
+  g_ctx = &ctx;
+  zygisk_module_length = 0;
+
+  api_plt_hook_exclude(".*", "open");
+  if (ctx.ignore_info_count != 1) return 2;
+
+  bool ok = api_plt_hook_commit();
+  bool ok_v4 = api_plt_hook_commit_v4();
+  if (ok && ok_v4 && ctx.ignore_info_count == 0) return 0;
+
+  printf("v1-v3 commit %s, v4 commit %s, %zu exclusions left\n", ok ? "ok" : "failed", ok_v4 ? "ok" : "failed", ctx.ignore_info_count);
+
+  return 1;
+}
+
 /* a module loaded by CSOLoader is listed at its loaded image, never at
    the heap copy of its file */
 static int test_module_map_uses_loaded_base(void) {
@@ -868,6 +889,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "exclude_table_race") == 0) return table_race(true);
   if (strcmp(argv[1], "module_map_uses_loaded_base") == 0) return test_module_map_uses_loaded_base();
   if (strcmp(argv[1], "plt_commit_registers_library") == 0) return test_plt_commit_registers_library();
+  if (strcmp(argv[1], "plt_commit_nothing_registered") == 0) return test_plt_commit_nothing_registered();
   if (strcmp(argv[1], "exempt_fd_without_fds_to_ignore") == 0) return test_exempt_fd_without_fds_to_ignore();
   if (strcmp(argv[1], "exempt_fd_result") == 0) return test_exempt_fd_result();
   if (strcmp(argv[1], "failed_unhook_frees_names_once") == 0) return test_failed_unhook_frees_names_once();
