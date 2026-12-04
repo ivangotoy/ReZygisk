@@ -737,6 +737,7 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook server_fork_fails "loader: a failed system_server fork runs no module and hands the failure to the native fork"
   c_test hook specialize_in_place "loader: specializing in place (no fork) is still handled as the child"
   c_test hook jni_table_full "loader: a JNI method beyond the 32-entry hook table is reported as not hooked"
+  c_test hook jni_missing_class_keeps_names "loader: hooking the JNI methods of a missing class reports each as not hooked and keeps its name and signature"
   c_test hook register_table_race "loader: plt hook registration cannot overflow its table between check and lock"
   c_test hook exclude_table_race "loader: plt hook exclusion cannot overflow its table between check and lock"
   c_test hook module_map_uses_loaded_base "loader: a module loaded by CSOLoader is listed at its loaded image, not at the heap copy of its file"
@@ -749,7 +750,7 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook property_get_unhook_fails "loader: a property_get unhook that fails in zygote neither loads the modules again nor lets a child unmap libzygisk.so under that hook"
   c_test hook property_get_unhooked_once "loader: a property_get unhooked in zygote leaves the child unloader to remove the other hooks and unmap libzygisk.so"
 else
-  CC_SKIPPED=$((CC_SKIPPED + 20))
+  CC_SKIPPED=$((CC_SKIPPED + 21))
   skip "loader: modules that fail to load are removed from zygiskd by their current index" "submodules not checked out (git submodule update --init)"
   skip "loader: after a removal zygiskd refused, a module asks for its own companion and module dir, not another module's" "submodules not checked out (git submodule update --init)"
   skip "loader: a module that never registers has no specialize hooks called (no stale table memory)" "submodules not checked out (git submodule update --init)"
@@ -759,6 +760,7 @@ else
   skip "loader: a failed system_server fork runs no module and hands the failure to the native fork" "submodules not checked out (git submodule update --init)"
   skip "loader: specializing in place (no fork) is still handled as the child" "submodules not checked out (git submodule update --init)"
   skip "loader: a JNI method beyond the 32-entry hook table is reported as not hooked" "submodules not checked out (git submodule update --init)"
+  skip "loader: hooking the JNI methods of a missing class reports each as not hooked and keeps its name and signature" "submodules not checked out (git submodule update --init)"
   skip "loader: plt hook registration cannot overflow its table between check and lock" "submodules not checked out (git submodule update --init)"
   skip "loader: plt hook exclusion cannot overflow its table between check and lock" "submodules not checked out (git submodule update --init)"
   skip "loader: a module loaded by CSOLoader is listed at its loaded image, not at the heap copy of its file" "submodules not checked out (git submodule update --init)"

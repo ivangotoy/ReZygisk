@@ -690,6 +690,32 @@ static int test_exempt_fd_result(void) {
   return bad;
 }
 
+/* a class missing on this device: each method reports fnPtr NULL (not
+   hooked) and keeps its name and signature, as the Zygisk API documents */
+static jclass f_FindClass_missing(JNIEnv *e, const char *n) { (void)e; (void)n; return NULL; }
+
+static int test_jni_missing_class_keeps_names(void) {
+  struct JNINativeInterface table = { .FindClass = f_FindClass_missing, .ExceptionClear = f_ExceptionClear };
+  JNIEnv env_table = &table;
+  JNIEnv *env = &env_table;
+
+  can_hook_jni = true;
+
+  JNINativeMethod methods[2] = {
+    { .name = "first", .signature = "()V", .fnPtr = (void *)(uintptr_t)0x9000 },
+    { .name = "second", .signature = "(I)I", .fnPtr = (void *)(uintptr_t)0x9001 }
+  };
+
+  hook_jni_methods(env, "com/example/Missing", methods, 2);
+
+  if (!methods[0].fnPtr && !methods[1].fnPtr && methods[0].name && strcmp(methods[0].name, "first") == 0 &&
+      methods[1].signature && strcmp(methods[1].signature, "(I)I") == 0) return 0;
+
+  printf("fnPtr %p %p, names %s %s\n", methods[0].fnPtr, methods[1].fnPtr, methods[0].name ? methods[0].name : "(null)", methods[1].name ? methods[1].name : "(null)");
+
+  return 1;
+}
+
 /* an API v1-v3 hook by path regex (here every library): each matching library is handed to
    PLTI (at its ELF header) before the hook, so the commit succeeds */
 static int test_plt_commit_registers_library(void) {
@@ -885,6 +911,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "server_fork_fails") == 0) return test_fork_fails(true);
   if (strcmp(argv[1], "specialize_in_place") == 0) return test_specialize_in_place();
   if (strcmp(argv[1], "jni_table_full") == 0) return test_jni_table_full();
+  if (strcmp(argv[1], "jni_missing_class_keeps_names") == 0) return test_jni_missing_class_keeps_names();
   if (strcmp(argv[1], "register_table_race") == 0) return table_race(false);
   if (strcmp(argv[1], "exclude_table_race") == 0) return table_race(true);
   if (strcmp(argv[1], "module_map_uses_loaded_base") == 0) return test_module_map_uses_loaded_base();

@@ -401,7 +401,7 @@ void hook_jni_methods(JNIEnv *env, const char *clz, JNINativeMethod *methods, in
   if (!clazz) {
     (*env)->ExceptionClear(env);
 
-    memset(methods, 0, numMethods * sizeof(JNINativeMethod));
+    for (int i = 0; i < numMethods; i++) methods[i].fnPtr = NULL;
 
     return;
   }
