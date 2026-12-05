@@ -29,6 +29,20 @@ static int t_mutex_lock(pthread_mutex_t *m);
 #undef pthread_mutex_lock
 #undef malloc
 
+/* fork() of the test's own children (hook.c above keeps the real one): a failed fork is a
+   fixture error, never a child that "exited 0" (waitpid(-1) leaves the status untouched) */
+static pid_t t_fork(void) {
+  pid_t pid = fork();
+  if (pid == -1) {
+    printf("fixture: fork failed: %s\n", strerror(errno));
+
+    _exit(2);
+  }
+
+  return pid;
+}
+#define fork() t_fork()
+
 /* a hook left in stale memory: reaching it ends the process */
 static void stale_hook(void *impl, const void *args) { (void)impl; (void)args; _exit(3); }
 

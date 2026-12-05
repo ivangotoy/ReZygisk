@@ -73,6 +73,20 @@ static void *t_malloc(size_t size);
 #undef kill
 #undef sendto
 
+/* fork() of the test's own children (monitor.c above keeps the real one): a failed fork is a
+   fixture error, never a child that "exited 0" (waitpid(-1) leaves the status untouched) */
+static pid_t t_fork(void) {
+  pid_t pid = fork();
+  if (pid == -1) {
+    printf("fixture: fork failed: %s\n", strerror(errno));
+
+    _exit(2);
+  }
+
+  return pid;
+}
+#define fork() t_fork()
+
 static bool detach_with_sigstop = false;
 static int plain_detaches = 0;
 static long last_detach_sig = -1;
