@@ -620,7 +620,7 @@ c_test zygiskd_rootimpl magisk_sql_max_quotes "zygiskd Magisk: longest all-quote
 # package match by prefix, as in Magisk), and % or _ match only themselves
 deny_case() {
   if ! have "$CC_BIN"; then CC_SKIPPED=$((CC_SKIPPED + 1)); skip "zygiskd Magisk: denylist $1 -> $2" "no C compiler $CC_BIN"; return; fi
-  if ! python3 -I -c 'import sqlite3' 2>/dev/null; then skip "zygiskd Magisk: denylist $1 -> $2" "no python3 sqlite3"; return; fi
+  if ! python3 -I -c 'import sqlite3' 2>/dev/null; then CC_SKIPPED=$((CC_SKIPPED + 1)); skip "zygiskd Magisk: denylist $1 -> $2" "no python3 sqlite3"; return; fi
   # no query (helper missing, failed or silent) is a failure: SQLite would answer 0 to it
   if ! sql=$(cd "$W" && TEST_PROCESS=$1 "$W/zygiskd_rootimpl" magisk_sql_print 2>/dev/null) || [ -z "$sql" ]; then
     bad "zygiskd Magisk: denylist $1 -> $2" "magisk_sql_print gave no query"; return
