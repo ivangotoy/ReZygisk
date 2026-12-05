@@ -237,11 +237,11 @@ static bool update_mnt_ns(enum mount_namespace_state mns_state, bool dry_run) {
   ret (*old_##func)(__VA_ARGS__);     \
   ret new_##func(__VA_ARGS__)
 
-/* INFO: ReZygisk already performs a fork in zygisk_context::fork_pre, because of that,
+/* INFO: ReZygisk already performs a fork in rz_fork_pre, because of that,
            we avoid duplicate fork in nativeForkAndSpecialize and nativeForkSystemServer
-           by caching the pid in fork_pre function: once we (libzygisk.so) forked (pid
+           by caching the pid in rz_fork_pre: once we (libzygisk.so) forked (pid
            >= 0), that pid is returned; when our fork failed, its failure is returned;
-           fork is only performed when fork_pre did not fork.
+           fork is only performed when rz_fork_pre did not fork.
 */
 DCL_HOOK_FUNC(int, fork) {
   /* INFO: Our fork failed: the native code gets that failure, not a second fork */
