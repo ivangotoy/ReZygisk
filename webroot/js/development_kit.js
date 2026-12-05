@@ -42,12 +42,12 @@ const developmentResponse = {
   },
   'module_lister': {
     errno: 0,
-    stdout: 'Really Cool Module\n\nSome ReZygisk Module',
+    stdout: 'N:Really Cool Module\nN:Some ReZygisk Module',
     stderr: ''
   },
   '/system/bin/ls /data/adb/modules/rezygisk/webroot/lang': {
     errno: 0,
-    stdout: 'ar_EG.json\nde_DE.json\nes_AR.json\nid_ID.json\nja_JP.json\npt_BR.json\ntr_TR.json\nvi_VN.json\nen_US.json\nes_MX.json\nit_IT.json\nko_KR.json\nru_RU.json\nuk_UA.json\nzh_CN.json',
+    stdout: 'ar_EG.json\nde_DE.json\nes_AR.json\nid_ID.json\nja_JP.json\npt_BR.json\ntr_TR.json\nvi_VN.json\nen_US.json\npl_PL.json\nit_IT.json\nko_KR.json\nru_RU.json\nuk_UA.json\nzh_CN.json',
     stderr: ''
   }
 }
@@ -57,7 +57,7 @@ export function getDevelopmentExecResponse(command) {
     return developmentResponse[command]
   }
 
-  if (command.includes('printf % ; if test -f')) {
+  if (command.includes("printf 'N:")) {
     return developmentResponse['module_lister']
   }
 
