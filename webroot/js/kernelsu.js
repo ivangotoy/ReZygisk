@@ -10,7 +10,7 @@ export function exec(command, options) {
   if (typeof ksu === "undefined") {
     /* INFO: Assume this is a computer for ReZygisk testing */
 
-    return getDevelopmentExecResponse(command);
+    return Promise.resolve(getDevelopmentExecResponse(command));
   }
 
   if (typeof options === "undefined") {

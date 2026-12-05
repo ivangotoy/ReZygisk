@@ -466,6 +466,23 @@ switch (testCase) {
     if (opened.length !== 1) fail(`link opened ${opened.length} times: ${JSON.stringify(opened)}`)
     break
   }
+  case 'credit_link_without_ksu': {
+    // no ksu (the WebUI opened in a desktop browser): exec answers from the development
+    // stand-ins as a promise, so the credit link handler's .catch works and the link opens
+    await import(pathToFileURL(join(web, 'js', 'preloader.js')))
+    await settle()
+    delete globalThis.ksu
+    const opened = []
+    window.open = (url) => { opened.push(url); return {} }
+    try {
+      for (const fn of documentHandlers.click || []) await fn({ target: { getAttribute: () => 'github.com/example' } })
+    } catch (e) {
+      fail(`click handler threw: ${e}`)
+    }
+    await settle()
+    if (opened.length !== 1) fail(`link opened ${opened.length} times: ${JSON.stringify(opened)}`)
+    break
+  }
   case 'error_log_exec_throws': {
     // exec of the log command fails outright: the error and rejection handlers leave no
     // rejection of their own (each would fire the rejection handler again, without end)
