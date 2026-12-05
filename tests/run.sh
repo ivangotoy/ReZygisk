@@ -676,6 +676,8 @@ c_test monitor ctl_start_seize_fails "monitor: ctl start stays stopped when init
 c_test monitor exec_stop_unknown_program "monitor: a process at its exec stop whose program cannot be read is detached, not left stopped"
 c_test monitor sigchld_before_seize "monitor: a fork of init right after it is seized reaches the monitor, init is not left stopped"
 c_test monitor exec_stop_other_signal "monitor: an app_process stopped by another signal before the SIGSTOP is detached with that signal, not left stopped"
+c_test monitor daemon_exec_fails_output_once "monitor: a ReZygiskd child whose exec fails does not write the monitor's pending output again"
+c_test monitor tracer_exec_fails_output_once "monitor: a tracer child whose exec fails does not write the monitor's pending output again"
 c_test monitor epoll_error_logged "monitor: a failing event fd is logged with the epoll flags it reported, its callback not run"
 
 # monitor waits with a short REZYGISK_TRACE_TIMEOUT_MS

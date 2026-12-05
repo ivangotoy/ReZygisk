@@ -246,7 +246,16 @@ static int t_unlink(const char *path) {
   return unlink(t_map(path, buf, sizeof(buf)));
 }
 
-int fork_dont_care() { return -1; }
+/* fails, unless a test sets fork_tracer: then a real fork, whose pid is kept in tracer_child */
+static bool fork_tracer = false;
+static pid_t tracer_child = -1;
+int fork_dont_care() {
+  if (!fork_tracer) return -1;
+
+  tracer_child = fork();
+
+  return tracer_child;
+}
 void parse_status(int status, char *buf, size_t len) { (void)status; snprintf(buf, len, "test"); }
 static const char *test_program = NULL;
 int get_program(int pid, char *buf, size_t size) {
@@ -1404,6 +1413,89 @@ static int test_exec_stop_other_signal(void) {
   return 1;
 }
 
+/* stdout is a file with its own buffer, holding a line not yet written (the monitor's
+   banner): a forked child whose exec fails ends without writing that line a second time.
+   The case runs in an empty dir, so ./bin/zygiskd64 and ./bin/zygisk-ptrace64 are missing. */
+static int pending_line_once(bool tracer) {
+  const char *dir = getenv("TEST_DIR");
+  if (dir == NULL) return 2;
+  mkdir(dir, 0700);
+  char empty[PATH_MAX], out[PATH_MAX];
+  snprintf(empty, sizeof(empty), "%s/empty", dir);
+  snprintf(out, sizeof(out), "%s/out", dir);
+  mkdir(empty, 0700);
+  if (tracer && write_prop(PROP_FIXTURE) == -1) return 2;
+
+  pid_t child = fork();
+  if (child == 0) {
+    alarm(5);
+    if (tracer && (!prepare_environment() || !sigchld_listener_init())) _exit(2);
+    if (chdir(empty) == -1) _exit(2);
+    if (!freopen(out, "w", stdout)) _exit(2);
+    static char buf[4096];
+    setvbuf(stdout, buf, _IOFBF, sizeof(buf));
+    printf("The ReZygisk Tracer test\n");
+
+    pid_t execer = -1;
+    if (tracer) {
+      /* an app_process64 at its SIGSTOP stop after exec: the tracer is started for it */
+      tracing_state = TRACING;
+      status64.supported = true;
+      status64.daemon_running = true;
+      status64.daemon_pid = 4242;
+      test_program = "/system/bin/app_process64";
+
+      sigchld_process = malloc(sizeof(pid_t));
+      sigchld_process[0] = 5555;
+      sigchld_process_count = 1;
+
+      exited_pid = 5555;
+      exited_status = ((SIGTRAP | (PTRACE_EVENT_EXEC << 8)) << 8) | 0x7f;
+      next_status_pid = 5555;
+      next_status = (SIGSTOP << 8) | 0x7f;
+      echild_mode = true;
+      fork_tracer = true;
+      kill(getpid(), SIGCHLD);
+
+      sigchld_listener_callback();
+      execer = tracer_child;
+    } else {
+      status64.daemon_pid = -1;
+      if (!ensure_daemon_created(true)) _exit(3);
+      execer = status64.daemon_pid;
+    }
+
+    int st = 0;
+    if (execer <= 0 || waitpid(execer, &st, 0) != execer) _exit(4);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 1) _exit(5);
+
+    fflush(stdout);
+    _exit(0);
+  }
+
+  int status = 0;
+  if (waitpid(child, &status, 0) != child) return 2;
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    printf("child status 0x%x\n", status);
+
+    return 2;
+  }
+
+  FILE *f = fopen(out, "r");
+  if (!f) return 2;
+
+  int lines = 0;
+  char line[128];
+  while (fgets(line, sizeof(line), f)) lines++;
+  fclose(f);
+
+  if (lines == 1) return 0;
+
+  printf("pending line written %d times\n", lines);
+
+  return 1;
+}
+
 /* an fd failing in the event loop (EPOLLHUP: a pipe whose writer is gone) is logged with the
    flags epoll reported for it, and its callback is not run */
 static char failed_event_log[1024];
@@ -1509,6 +1601,8 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "ctl_queue_full") == 0) return test_ctl_queue_full();
   if (strcmp(argv[1], "sigchld_before_seize") == 0) return test_sigchld_before_seize();
   if (strcmp(argv[1], "exec_stop_other_signal") == 0) return test_exec_stop_other_signal();
+  if (strcmp(argv[1], "daemon_exec_fails_output_once") == 0) return pending_line_once(false);
+  if (strcmp(argv[1], "tracer_exec_fails_output_once") == 0) return pending_line_once(true);
   if (strcmp(argv[1], "epoll_error_logged") == 0) return test_epoll_error_logged();
   return 2;
 }
