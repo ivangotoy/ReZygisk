@@ -19,7 +19,7 @@
 #ifdef __aarch64__
   /* INFO: In ARM64, we clear the following registers:
              NEON: q0, q1, ..., q7 
-             GPR : x6, x7, x11, x12, x13, x14
+             GPR : x6, x7, x11, x12, x13, x14, x15, x16, x17
   */
   __attribute__((always_inline))
   static inline void registers_clear(void) {
@@ -47,7 +47,7 @@
   }
 #elif defined(__arm__)
   /* INFO: In ARM32, we clear the following registers:
-             NEON: q0, q1, q2, q3
+             NEON: q0, q1, q2, q3, q8, q9, ..., q15
              GPR : r0, r1, r2, r3, r12 (ip)
   */
   __attribute__((always_inline))
