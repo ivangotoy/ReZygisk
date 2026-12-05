@@ -613,7 +613,7 @@ static void initialize_jni_hook(void) {
   if (!get_created_java_vms) {
     struct maps_info *maps = get_loaded_libraries();
     if (!maps) {
-      LOGE("Failed to get loaded libraries for plt_hook_register_v4");
+      LOGE("Failed to get loaded libraries for initialize_jni_hook");
 
       return;
     }
