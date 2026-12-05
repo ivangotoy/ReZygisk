@@ -862,6 +862,7 @@ for part in loader zygiskd; do
     mk_skip "make $part: a new version rebuilds the objects that embed it"
     mk_skip "make $part: an edited common.mk rebuilds the objects"
     mk_skip "make $part: clean leaves no build dir behind"
+    mk_skip "make $part: clean after a build removes its objects"
     mk_skip "make $part: clean and a build in one call still builds"
     mk_skip "make $part: the same version and toolchain rebuild nothing"
     mk_skip "make $part: another API level rebuilds the objects"
@@ -878,6 +879,8 @@ for part in loader zygiskd; do
   expect_eq "make $part: an edited common.mk rebuilds the objects" 2 "$(mk_builds)"
   mk_tree "mk-$part-clean" "$part"; mk_make v1 clean
   check "make $part: clean leaves no build dir behind" test ! -e "$C/b"
+  mk_tree "mk-$part-cleanbuilt" "$part"; mk_make v1 "$MK_OBJ"; mk_make v1 clean
+  check "make $part: clean after a build removes its objects" test ! -e "$C/b/obj/debug/$part"
   mk_tree "mk-$part-cleanbuild" "$part"; mk_make v1 clean "$MK_OBJ"
   check "make $part: clean and a build in one call still builds" test -f "$MK_OBJ"
   # the toolchain reaches every object: another one given on the command line rebuilds them
