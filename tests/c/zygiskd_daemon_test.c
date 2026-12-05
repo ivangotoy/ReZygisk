@@ -350,6 +350,17 @@ static pid_t start_daemon(void) {
 
   for (int i = 0; i < 100 && access(sock_path, F_OK) != 0; i++) usleep(50000);
 
+  /* never listened (nothing removes the socket file once bound): a fixture error, never a
+     daemon that "ended" the way an accept() error case expects */
+  if (access(sock_path, F_OK) != 0) {
+    printf("stand-in zygiskd never listened on %s\n", sock_path);
+
+    kill(daemon, SIGKILL);
+    waitpid(daemon, NULL, 0);
+
+    return -1;
+  }
+
   return daemon;
 }
 
