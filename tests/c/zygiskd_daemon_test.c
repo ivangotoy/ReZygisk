@@ -97,6 +97,11 @@ static bool stall_companion = false;
 
 static void fake_companion(int fd) {
   if (stall_companion) {
+    char pid_path[PATH_MAX];
+    snprintf(pid_path, sizeof(pid_path), "%s/stall.pid", getenv("TEST_DIR"));
+    FILE *pf = fopen(pid_path, "w");
+    if (pf) { fprintf(pf, "%d\n", (int)getpid()); fclose(pf); }
+
     alarm(30);
     char c;
     while (read(fd, &c, 1) > 0) {}
@@ -431,9 +436,23 @@ static int stalled_client(bool mid_request) {
     return result;
 }
 
+/* true once the process is gone or a zombie (exited, waiting for its reaper) */
+static bool pid_exited(pid_t pid) {
+  char path[64];
+  snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+  FILE *f = fopen(path, "r");
+  if (f == NULL) return true;
+
+  char state = '?';
+  int n = fscanf(f, "%*d (%*[^)]) %c", &state);
+  fclose(f);
+
+  return n == 1 && (state == 'Z' || state == 'X');
+}
+
 /* a companion that never answers its handshake: the request fails like a
    failed spawn (answer 0), within about one timeout */
-static int companion_handshake_stalls(void) {
+static int companion_handshake_stalls(bool check_end) {
   alarm(5);
   const char *dir = getenv("TEST_DIR");
   if (dir == NULL) return 2;
@@ -466,6 +485,28 @@ static int companion_handshake_stalls(void) {
   out:
     kill(daemon, SIGKILL);
     waitpid(daemon, NULL, 0);
+
+    /* the stalled companion ends once zygiskd's end of its channel is closed,
+       instead of outliving the case */
+    if (result == 0 && check_end) {
+      snprintf(path, sizeof(path), "%s/stall.pid", dir);
+      FILE *pf = fopen(path, "r");
+      int cpid = 0;
+      if (pf == NULL || fscanf(pf, "%d", &cpid) != 1 || cpid <= 0) {
+        printf("stalled companion wrote no pid\n");
+        result = 1;
+      } else {
+        alarm(5);
+        int waited = 0;
+        while (!pid_exited((pid_t)cpid) && waited < 2000) { usleep(20000); waited += 20; }
+        if (!pid_exited((pid_t)cpid)) {
+          printf("stalled companion %d still running 2 s after zygiskd closed its channel\n", cpid);
+          kill((pid_t)cpid, SIGKILL);
+          result = 1;
+        }
+      }
+      if (pf) fclose(pf);
+    }
 
     return result;
 }
@@ -784,7 +825,8 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "companion_spawn_hangs") == 0) return companion_spawn_hangs();
   if (strcmp(argv[1], "gone_client_remove_module") == 0) return gone_client(true);
   if (strcmp(argv[1], "gone_client_process_flags") == 0) return gone_client(false);
-  if (strcmp(argv[1], "companion_handshake_stalls") == 0) return companion_handshake_stalls();
+  if (strcmp(argv[1], "companion_handshake_stalls") == 0) return companion_handshake_stalls(false);
+  if (strcmp(argv[1], "companion_handshake_stalls_ends") == 0) return companion_handshake_stalls(true);
   if (strcmp(argv[1], "accept_econnaborted_log_fails") == 0) {
     break_stdout = true;
 
