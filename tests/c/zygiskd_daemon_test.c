@@ -91,11 +91,18 @@ static int t_open(const char *path, int flags, ...) { char b[PATH_MAX]; return o
 /* Stand-in for the companion process: handshake like companion_entry(),
    then for each client fd report through it whether that fd blocks
    without a timeout (ack 1) or not (ack 2 or 3). */
-/* when set, the companion never answers its handshake */
+/* when set, the companion never answers its handshake: it reads until
+   zygiskd closes the channel (at most 30 s), so it does not outlive the case */
 static bool stall_companion = false;
 
 static void fake_companion(int fd) {
-  if (stall_companion) sleep(30);
+  if (stall_companion) {
+    alarm(30);
+    char c;
+    while (read(fd, &c, 1) > 0) {}
+
+    _exit(0);
+  }
 
   char name[257];
   if (read_string(fd, name, sizeof(name)) == -1) _exit(1);
