@@ -173,6 +173,15 @@ int main(int argc, char **argv) {
 
     return 0;
   }
+  /* the granted-root query built for uid $TEST_UID, for tests/run.sh to run against a policies table */
+  if (strcmp(argv[1], "magisk_grant_sql_print") == 0) {
+    out_text = ""; out_after = ""; out_after_at = 0;
+    last_sql[0] = '\0';
+    magisk_uid_granted_root((uid_t)atoi(getenv("TEST_UID") ? getenv("TEST_UID") : "0"));
+    printf("%s\n", last_sql);
+
+    return 0;
+  }
   if (strcmp(argv[1], "apatch_isolated_prefix") == 0) return apatch_isolated_prefix();
   if (strcmp(argv[1], "magisk_short_output") == 0) return magisk_manager_pkg("abc", "com.example.stale", 6, "com.topjohnwu.magisk");
 

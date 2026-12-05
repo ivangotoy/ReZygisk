@@ -647,6 +647,29 @@ deny_case com.example.web:sandboxed_process0:org.example.Sandbox0 1
 deny_case com.example.web:sandboxed 0
 deny_case com.example.svc:remote0 0
 
+# the Magisk granted-root query, run by SQLite against a policies table made like Magisk's own
+# (uid, policy, until, logging, notification): an allow (2) counts while its until is 0 (no end)
+# or still ahead, never once it has passed, and a deny (1) never counts
+grant_case() {
+  if ! have "$CC_BIN"; then CC_SKIPPED=$((CC_SKIPPED + 1)); skip "zygiskd Magisk: granted root $1" "no C compiler $CC_BIN"; return; fi
+  if ! python3 -I -c 'import sqlite3' 2>/dev/null; then CC_SKIPPED=$((CC_SKIPPED + 1)); skip "zygiskd Magisk: granted root $1" "no python3 sqlite3"; return; fi
+  if ! sql=$(cd "$W" && TEST_UID=$2 "$W/zygiskd_rootimpl" magisk_grant_sql_print 2>/dev/null) || [ -z "$sql" ]; then
+    bad "zygiskd Magisk: granted root $1" "magisk_grant_sql_print gave no query"; return
+  fi
+  got=$(python3 -I -c 'import sqlite3,sys,time
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE IF NOT EXISTS policies (uid INT, policy INT, until INT, logging INT, notification INT, PRIMARY KEY(uid))")
+now = int(time.time())
+for uid, policy, until in ((10001, 2, 0), (10002, 2, now - 60), (10003, 2, now + 3600), (10004, 1, 0)): db.execute("INSERT INTO policies VALUES (?, ?, ?, 0, 0)", (uid, policy, until))
+print(1 if db.execute(sys.argv[1]).fetchall() else 0)' "$sql" 2>&1)
+  expect_eq "zygiskd Magisk: granted root $1" "$3" "$got"
+}
+grant_case "for a permanent grant" 10001 1
+grant_case "not for a timed grant that has ended" 10002 0
+grant_case "for a timed grant still running" 10003 1
+grant_case "not for a denied uid" 10004 0
+grant_case "not for a uid without a policy" 10005 0
+
 c_build monitor "$R/tests/c/monitor_test.c"
 c_test monitor state_json_stop_reason "monitor: state.json with a stop reason is valid JSON"
 c_test monitor listener_stale_path "monitor: stale init_monitor socket path does not block the bind"

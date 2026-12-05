@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include <errno.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "magisk.h"
@@ -55,8 +56,9 @@ void magisk_get_existence(struct root_impl_state *state) {
 }
 
 bool magisk_uid_granted_root(uid_t uid) {
+  /* INFO: A timed grant counts only until it ends (until=0: no end), as in Magisk's own check */
   char sqlite_cmd[256];
-  snprintf(sqlite_cmd, sizeof(sqlite_cmd), "select 1 from policies where uid=%d and policy=2 limit 1", uid);
+  snprintf(sqlite_cmd, sizeof(sqlite_cmd), "select 1 from policies where uid=%d and policy=2 and (until=0 or until>%lld) limit 1", uid, (long long)time(NULL));
 
   const char *const argv[] = { "magisk", "--sqlite", sqlite_cmd, NULL };
 
