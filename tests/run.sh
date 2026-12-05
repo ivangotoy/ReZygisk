@@ -1191,7 +1191,9 @@ EOF
         printf '%s\n' "$3" > "$VW/forge/page-1.json"
         [ -z "$4" ] || printf '%s\n' "$4" > "$VW/forge/page-2.json"
         : > "$VW/repo/f"
-        (cd "$VW/repo" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
+        if ! (cd "$VW/repo" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1; then
+            bad "release versionCode: $1" "fixture: the repository commit failed, not run"; return
+        fi
         got=$(cd "$VW/repo" && env PATH="$VW/bin:$PATH" TMPDIR="$VW" ${LIST:+LIST=$LIST} bash "$VW/vc.sh" 2>"$VW/err") || got=fails
         [ "$got" != fails ] || grep -q "^ERROR: " "$VW/err" || got="fails without a die message: $(tail -n 1 "$VW/err")"
         if [ "$got" = "$5" ]; then ok "release versionCode: $1"; else bad "release versionCode: $1" "expected $5, got $got: $(tail -n 1 "$VW/err")"; fi
