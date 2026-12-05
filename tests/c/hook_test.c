@@ -422,6 +422,43 @@ static int test_fork_parent_releases_name(void) {
   return 1;
 }
 
+/* ---- the forkAndSpecialize forms with two booleans after the app data dir
+   (AOSP Zygote.java android16-qpr2-release, android17-release: samsung_b;
+   android17-qpr2-release, with cgroupUid after uid: c) declare them as
+   "boolean isTopApp, boolean useFifoUi": the module's is_top_app is the
+   first of the two ---- */
+static int top_app_seen = -1;
+static jint t_orig_records_top_app(JNIEnv *env, jclass clazz, ...) {
+  (void)env; (void)clazz;
+  top_app_seen = g_ctx ? *g_ctx->args.app->is_top_app : -2;
+
+  return 0;
+}
+
+static int test_top_app_before_fifo_ui(void) {
+  struct JNINativeInterface table;
+  memset(&table, 0, sizeof(table));
+  table.GetStringUTFChars = t_counting_get;
+  table.ReleaseStringUTFChars = t_counting_release;
+  JNIEnv env = &table;
+  jstring s = (jstring)&table;
+  old_fork = t_fork_parent;
+  nativeForkAndSpecialize_orig = (void *)t_orig_records_top_app;
+  int bad = 0;
+
+  top_app_seen = -1;
+  nativeForkAndSpecialize_samsung_b(&env, NULL, 10123, 10123, NULL, 0, NULL, 0, s, s, NULL, NULL, JNI_FALSE, s, s,
+    JNI_TRUE, JNI_FALSE, NULL, NULL, JNI_FALSE, JNI_FALSE, JNI_FALSE);
+  if (top_app_seen != JNI_TRUE) { printf("android 16 qpr2 form: is_top_app read %d, want %d\n", top_app_seen, JNI_TRUE); bad = 1; }
+
+  top_app_seen = -1;
+  nativeForkAndSpecialize_c(&env, NULL, 10123, 10123, 10123, NULL, 0, NULL, 0, s, s, NULL, NULL, JNI_FALSE, s, s,
+    JNI_TRUE, JNI_FALSE, NULL, NULL, JNI_FALSE, JNI_FALSE, JNI_FALSE);
+  if (top_app_seen != JNI_TRUE) { printf("android 17 form: is_top_app read %d, want %d\n", top_app_seen, JNI_TRUE); bad = 1; }
+
+  return bad;
+}
+
 /* ---- a fork that fails in nativeForkAndSpecialize/nativeForkSystemServer:
    zygote stays zygote, the native fork gets the failure ---- */
 static int fork_calls = 0;
@@ -921,6 +958,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "unregistered_module_skipped") == 0) return test_unregistered_module_skipped();
   if (strcmp(argv[1], "isolated_without_data_dir") == 0) return test_isolated_without_data_dir();
   if (strcmp(argv[1], "fork_parent_releases_name") == 0) return test_fork_parent_releases_name();
+  if (strcmp(argv[1], "top_app_before_fifo_ui") == 0) return test_top_app_before_fifo_ui();
   if (strcmp(argv[1], "app_fork_fails") == 0) return test_fork_fails(false);
   if (strcmp(argv[1], "server_fork_fails") == 0) return test_fork_fails(true);
   if (strcmp(argv[1], "specialize_in_place") == 0) return test_specialize_in_place();

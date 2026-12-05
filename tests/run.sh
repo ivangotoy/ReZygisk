@@ -759,6 +759,7 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook unregistered_module_skipped "loader: a module that never registers has no specialize hooks called (no stale table memory)"
   c_test hook isolated_without_data_dir "loader: an isolated service without an app data dir is specialized without reading a null string"
   c_test hook fork_parent_releases_name "loader: zygote releases the process name of every app it forks"
+  c_test hook top_app_before_fifo_ui "loader: on the Android 16 QPR2 and 17 forkAndSpecialize forms a module reads isTopApp as is_top_app, not useFifoUi"
   c_test hook app_fork_fails "loader: a failed app fork leaves zygote as zygote and hands the failure to the native fork"
   c_test hook server_fork_fails "loader: a failed system_server fork runs no module and hands the failure to the native fork"
   c_test hook specialize_in_place "loader: specializing in place (no fork) is still handled as the child"
@@ -776,12 +777,13 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook property_get_unhook_fails "loader: a property_get unhook that fails in zygote neither loads the modules again nor lets a child unmap libzygisk.so under that hook"
   c_test hook property_get_unhooked_once "loader: a property_get unhooked in zygote leaves the child unloader to remove the other hooks and unmap libzygisk.so"
 else
-  CC_SKIPPED=$((CC_SKIPPED + 21))
+  CC_SKIPPED=$((CC_SKIPPED + 22))
   skip "loader: modules that fail to load are removed from zygiskd by their current index" "submodules not checked out (git submodule update --init)"
   skip "loader: after a removal zygiskd refused, a module asks for its own companion and module dir, not another module's" "submodules not checked out (git submodule update --init)"
   skip "loader: a module that never registers has no specialize hooks called (no stale table memory)" "submodules not checked out (git submodule update --init)"
   skip "loader: an isolated service without an app data dir is specialized without reading a null string" "submodules not checked out (git submodule update --init)"
   skip "loader: zygote releases the process name of every app it forks" "submodules not checked out (git submodule update --init)"
+  skip "loader: on the Android 16 QPR2 and 17 forkAndSpecialize forms a module reads isTopApp as is_top_app, not useFifoUi" "submodules not checked out (git submodule update --init)"
   skip "loader: a failed app fork leaves zygote as zygote and hands the failure to the native fork" "submodules not checked out (git submodule update --init)"
   skip "loader: a failed system_server fork runs no module and hands the failure to the native fork" "submodules not checked out (git submodule update --init)"
   skip "loader: specializing in place (no fork) is still handled as the child" "submodules not checked out (git submodule update --init)"
