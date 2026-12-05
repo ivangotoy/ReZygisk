@@ -37,7 +37,12 @@ static char attr_current_path[PATH_MAX];
 static char mountinfo_path[PATH_MAX];
 static int open_files = 0;
 
+/* sockcreate files that take the write into the FILE buffer and fail it at fclose, as the
+   kernel does for a context it rejects */
+static bool sockcreate_full = false;
+
 static FILE *t_fopen(const char *path, const char *mode) {
+  if (sockcreate_full && strstr(path, "/attr/sockcreate") != NULL) path = "/dev/full";
   if (strcmp(path, "/proc/self/attr/current") == 0) path = attr_current_path;
   if (strcmp(path, "/proc/self/mountinfo") == 0) path = mountinfo_path;
   /* sockcreate: the thread-self file is missing, the per-tid one rejects writes */
@@ -156,6 +161,34 @@ static int test_sockcreate_no_leak(void) {
   }
 
   return 0;
+}
+
+/* a context the kernel rejects when the buffered write reaches it at fclose: the failure is
+   logged and the per-tid file is tried (and fails the same way), no FILE left open */
+static int sockcreate_errors = 0;
+static void count_sockcreate_error(const char *text) {
+  if (strncmp(text, "Failed to write to sockcreate", strlen("Failed to write to sockcreate")) == 0 ||
+      strncmp(text, "Failed to write to tid sockcreate", strlen("Failed to write to tid sockcreate")) == 0) sockcreate_errors++;
+}
+
+static int test_sockcreate_rejected_at_close(void) {
+  if (access("/dev/full", W_OK) != 0) return 2;
+
+  sockcreate_full = true;
+  tests_log_hook = count_sockcreate_error;
+
+  set_socket_create_context("u:r:zygote:s0");
+  if (open_files != 0) {
+    printf("%d FILE(s) left open\n", open_files);
+
+    return 1;
+  }
+
+  if (sockcreate_errors == 2) return 0;
+
+  printf("%d sockcreate write failure(s) logged, expected 2 (thread-self, then tid)\n", sockcreate_errors);
+
+  return 1;
 }
 
 static int t_umount2(const char *target, int flags) {
@@ -508,6 +541,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "read_string_value") == 0) return test_read_string_value();
   if (strcmp(argv[1], "current_attr_bounds") == 0) return test_current_attr_bounds();
   if (strcmp(argv[1], "sockcreate_no_leak") == 0) return test_sockcreate_no_leak();
+  if (strcmp(argv[1], "sockcreate_rejected_at_close") == 0) return test_sockcreate_rejected_at_close();
   if (strcmp(argv[1], "clean_ns_unshare_fails") == 0) return test_clean_ns_unshare_fails();
   if (strcmp(argv[1], "umount_escaped_target") == 0) return test_umount_escaped_target();
   if (strcmp(argv[1], "execv_stdout_writable") == 0) return test_execv_stdout_writable();

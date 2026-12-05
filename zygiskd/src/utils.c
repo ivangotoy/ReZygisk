@@ -114,7 +114,12 @@ void set_socket_create_context(const char *restrict context) {
     goto fail;
   }
 
-  fclose(sockcreate);
+  /* INFO: The context reaches the kernel when the FILE is flushed: a rejected one fails here */
+  if (fclose(sockcreate) != 0) {
+    LOGE("Failed to write to sockcreate with %d: %s. Retrying with tid.", errno, strerror(errno));
+
+    goto fail;
+  }
 
   return;
 
@@ -138,7 +143,7 @@ void set_socket_create_context(const char *restrict context) {
       return;
     }
 
-    fclose(sockcreate);
+    if (fclose(sockcreate) != 0) LOGE("Failed to write to tid sockcreate with %d: %s", errno, strerror(errno));
 }
 
 static bool get_current_attr(char *restrict output, size_t size) {
