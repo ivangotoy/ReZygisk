@@ -1125,7 +1125,10 @@ static int test_status_no_line_injection(void) {
 
   int lines = 0;
   for (const char *c = got; *c; c++) if (*c == '\n') lines++;
-  if (lines == 8 && strstr(got, "\nupdateJson=https://other.invalid") == NULL && strchr(got, '\r') == NULL) return 0;
+  /* the status is written, its line breaks turned into spaces on the description line */
+  if (lines == 8 && strstr(got, "\nupdateJson=https://other.invalid") == NULL && strchr(got, '\r') == NULL &&
+      strstr(got, "\ndescription=[Monitor: ") != NULL &&
+      strstr(got, "(ReZygiskd: boom updateJson=https://other.invalid/update.json )] Standalone") != NULL) return 0;
 
   printf("module.prop (%d lines):\n%s\n", lines, got);
 
