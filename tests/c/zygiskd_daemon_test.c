@@ -464,6 +464,9 @@ static int companion_handshake_stalls(bool check_end) {
   FILE *f = fopen(path, "w");
   if (f == NULL) return 2;
   fclose(f);
+  /* the earlier case in this dir left its companion's pid: only this case's may count */
+  snprintf(path, sizeof(path), "%s/stall.pid", dir);
+  unlink(path);
 
   stall_companion = true;
   pid_t daemon = start_daemon();
