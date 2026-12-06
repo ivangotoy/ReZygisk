@@ -7,7 +7,7 @@ DEBUG=@DEBUG@
 MODDIR=${0%/*}
 
 if [ "$ZYGISK_ENABLED" ]; then
-  # INFO: Nothing resets module.prop on this path: mark it once, not on every boot
+  # INFO: post-fs-data.sh restored module.prop on this path this boot: mark it once
   grep -qF "description=[❌ Disable Magisk's built-in Zygisk] " "$MODDIR/module.prop" || \
     sed -i "s|^description=|description=[❌ Disable Magisk's built-in Zygisk] |" "$MODDIR/module.prop"
 
