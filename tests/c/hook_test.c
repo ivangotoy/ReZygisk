@@ -809,7 +809,7 @@ static int test_plt_commit_nothing_registered(void) {
 }
 
 /* a module loaded by CSOLoader is listed at its loaded image, never at
-   the heap copy of its file */
+   the mapped copy of its file */
 static int test_module_map_uses_loaded_base(void) {
   static char file_copy[64], loaded[64];
   static struct csoloader_elf img;

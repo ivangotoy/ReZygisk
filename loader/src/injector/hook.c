@@ -585,7 +585,7 @@ static struct maps_info *get_loaded_libraries(void) {
     }
 
     maps->maps = new_maps;
-    /* INFO: The loaded image, not img->header (a heap copy of the file) */
+    /* INFO: The loaded image, not img->header (a mapped copy of the file) */
     maps->maps[maps->length++] = (struct map_entry) {
       .start = (uintptr_t)map->lib.img->base,
       .end = (uintptr_t)map->lib.img->base + map->lib.img->size,
