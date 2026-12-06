@@ -484,14 +484,27 @@ switch (testCase) {
     break
   }
   case 'dev_stand_ins_current': {
-    // the desktop stand-in answers match what the pages run today: the language list is
-    // the shipped lang dir, and the modules page's name command gets one N: line per module
+    // the desktop stand-in answers match what the pages run today, taken from the pages
+    // themselves: the language list is the shipped lang dir, and the modules page's name
+    // command gets one N: line per module
     const { getDevelopmentExecResponse } = await import(pathToFileURL(join(web, 'js', 'development_kit.js')))
-    const listed = getDevelopmentExecResponse('/system/bin/ls /data/adb/modules/rezygisk/webroot/lang').stdout.split('\n').sort()
+    stateJson = JSON.stringify({ rezygiskd: { 64: { modules: ['example_module'] } } })
+    langListStdout = 'en_US.json\n'
+    const modules = await import(pathToFileURL(join(web, 'js', 'pages', 'modules', 'index.js')))
+    const lang = await import(pathToFileURL(join(web, 'js', 'pages', 'settings', 'minipage', 'language', 'index.js')))
+    commands.length = 0
+    await modules.loadOnceView()
+    await lang.loadOnce()
+    await settle()
+    const langCommand = commands.find((c) => c.includes('webroot/lang'))
+    const namesCommand = commands.find((c) => c.includes('module.prop'))
+    if (!langCommand || !namesCommand) fail(`page commands not seen: ${JSON.stringify(commands)}`)
+    const langList = getDevelopmentExecResponse(langCommand)
+    const listed = langList.stdout.split('\n').sort()
     const shipped = readdirSync(join(web, 'lang')).sort()
-    if (JSON.stringify(listed) !== JSON.stringify(shipped)) fail(`stand-in lang list ${JSON.stringify(listed)}, shipped ${JSON.stringify(shipped)}`)
-    const names = getDevelopmentExecResponse(`printf 'N:%s\\n' "$(/system/bin/grep -m 1 '^name=' "/data/adb/modules/example/module.prop" 2>/dev/null | /system/bin/cut -d '=' -f 2-)"`)
-    if (names.errno !== 0 || !names.stdout.split('\n').some((l) => l.startsWith('N:'))) fail(`stand-in module names: ${JSON.stringify(names)}`)
+    if (langList.errno !== 0 || JSON.stringify(listed) !== JSON.stringify(shipped)) fail(`stand-in lang list for ${langCommand}: ${JSON.stringify(langList)}, shipped ${JSON.stringify(shipped)}`)
+    const names = getDevelopmentExecResponse(namesCommand)
+    if (names.errno !== 0 || !names.stdout.split('\n').some((l) => l.startsWith('N:'))) fail(`stand-in module names for ${namesCommand}: ${JSON.stringify(names)}`)
     break
   }
   case 'error_log_exec_throws': {
