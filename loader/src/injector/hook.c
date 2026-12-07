@@ -305,6 +305,31 @@ DCL_HOOK_FUNC(void, _ZNK18FileDescriptorInfo14ReopenOrDetach, void *_this, void 
     old__ZNK18FileDescriptorInfo14ReopenOrDetach(_this, fail_fn);
 }
 
+/* INFO: Android 18 split ReopenOrDetach into ReopenFile (skips O_PATH) and DetachSocket. */
+DCL_HOOK_FUNC(void, _ZNK18FileDescriptorInfo10ReopenFile, void *_this, void *fail_fn) {
+  const int fd = *(const int *)((uintptr_t)_this + offsetof(struct FileDescriptorInfo, fd));
+  const void *file_path_std_string = (const void *)((uintptr_t)_this + offsetof(struct FileDescriptorInfo, file_path_storage));
+  const char *file_path = read_std_string(file_path_std_string);
+  const int open_flags = *(const int *)((uintptr_t)_this + offsetof(struct FileDescriptorInfo, open_flags));
+
+  if (open_flags & O_PATH)
+    goto bypass_fd_check;
+
+  if (strncmp(file_path, "/memfd:/boot-image-methods.art", strlen("/memfd:/boot-image-methods.art")) == 0)
+    goto bypass_fd_check;
+
+  if (access(file_path, F_OK) == -1) {
+    LOGD("Failed to open file %s, detaching it", file_path);
+
+    close(fd);
+
+    return;
+  }
+
+  bypass_fd_check:
+    old__ZNK18FileDescriptorInfo10ReopenFile(_this, fail_fn);
+}
+
 static void unhook_functions(void);
 /* INFO: Self-unloading is not a direct task, it requires the utilization of tail
            optimization, which requires the signature to be the same as munmap, or
@@ -1560,7 +1585,9 @@ void hook_functions(void) {
   PLT_HOOK_REGISTER("libandroid_runtime.so", fork, false);
   PLT_HOOK_REGISTER("libandroid_runtime.so", strdup, false);
   PLT_HOOK_REGISTER("libandroid_runtime.so", property_get, false);
-  PLT_HOOK_REGISTER_SYM("libandroid_runtime.so", "_ZNK18FileDescriptorInfo14ReopenOrDetach", _ZNK18FileDescriptorInfo14ReopenOrDetach, true);
+
+  if (!PLT_HOOK_REGISTER("libandroid_runtime.so", _ZNK18FileDescriptorInfo14ReopenOrDetach, true))
+    PLT_HOOK_REGISTER("libandroid_runtime.so", _ZNK18FileDescriptorInfo10ReopenFile, true);
 }
 
 /* INFO: Set once hook_unloader ran to its end; property_get_hooked when its
@@ -1595,6 +1622,14 @@ static void unhook_functions(void) {
   if (property_get_hooked) property_get_hooked = !PLT_HOOK_UNREGISTER("libandroid_runtime.so", property_get, false);
   PLT_HOOK_UNREGISTER("libandroid_runtime.so", fork, false);
   PLT_HOOK_UNREGISTER("libandroid_runtime.so", strdup, false);
-  PLT_HOOK_UNREGISTER_SYM("libandroid_runtime.so", "_ZNK18FileDescriptorInfo14ReopenOrDetach", _ZNK18FileDescriptorInfo14ReopenOrDetach, true);
+  if (old__ZNK18FileDescriptorInfo14ReopenOrDetach)
+    PLT_HOOK_UNREGISTER("libandroid_runtime.so", _ZNK18FileDescriptorInfo14ReopenOrDetach, true);
+  else if (old__ZNK18FileDescriptorInfo10ReopenFile)
+    PLT_HOOK_UNREGISTER("libandroid_runtime.so", _ZNK18FileDescriptorInfo10ReopenFile, true);
+  else {
+    LOGE("Failed to unregister _ZNK18FileDescriptorInfo14ReopenOrDetach or _ZNK18FileDescriptorInfo10ReopenFile");
+
+    should_unmap_zygisk = false;
+  }
   PLT_HOOK_UNREGISTER("libart.so", pthread_attr_setstacksize, false);
 }

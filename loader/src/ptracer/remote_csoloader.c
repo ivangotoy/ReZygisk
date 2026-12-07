@@ -25,7 +25,7 @@
   #define ALIGN_DOWN(x, a) ((x) & ~((a)-1))
 #endif
 #ifndef ALIGN_UP
-  #define ALIGN_UP(x, a) (((x) + ((a)-1)) & ~((a)-1))
+  #define ALIGN_UP(x, a) (((x) + ((a)-1)) & ~((size_t)(a)-1))
 #endif
 
 /* INFO: read_loop_offset returns -1 on error and a short count at the end of
