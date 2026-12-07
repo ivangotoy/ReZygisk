@@ -417,13 +417,15 @@ static int test_datagram_queue_full(void) {
 
   /* new senders until a fresh one cannot queue anything */
   char byte = 0;
+  int full = 0;
   for (int n = 0; n < 64; n++) {
     int tx = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK, 0);
     int sent = 0;
     while (sendto(tx, &byte, 1, 0, (struct sockaddr *)&a, sizeof(a)) == 1) sent++;
     if (errno != EAGAIN) return 2;
-    if (sent == 0) break;
+    if (sent == 0) { full = 1; break; }
   }
+  if (!full) { printf("64 senders did not fill the queue\n"); return 2; }
 
   double start = now_s();
   unix_datagram_sendto("mon.sock", "x", 1);
