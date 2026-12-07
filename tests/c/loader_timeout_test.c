@@ -151,7 +151,8 @@ static int test_first_field_then_silent(void) {
   double took = now() - start;
   stop_peer(peer);
 
-  double limit = 2.5 * ZYGISKD_PEER_TIMEOUT_MS / 1000.0;
+  /* a timeout for each of the two fields left takes at least twice the timeout */
+  double limit = 2.0 * ZYGISKD_PEER_TIMEOUT_MS / 1000.0;
   if (took < limit) return 0;
 
   printf("GetInfo took %.2f s (limit %.2f s)\n", took, limit);
