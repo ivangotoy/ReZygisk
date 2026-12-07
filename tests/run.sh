@@ -311,14 +311,18 @@ stub rm; stub rmdir 1
 expect_eq "uninstall: service.d still holding other scripts exits 0" 0 "$?"
 
 echo "== rezygisk.sh"
-if [ -e /data/adb/modules/rezygisk/disable ]; then
-  skip "rezygisk.sh: enabled module" "host has /data/adb/modules/rezygisk/disable"
-else
-  new_case servicedhook
-  stub cp
-  (PATH="$S:$ORIG_PATH" sh "$R/module/src/rezygisk.sh") > "$C/out" 2>&1
+# enabled module: rezygisk.sh with its MODDIR line pointed at a case dir (never the host's
+# /data/adb), cp and rm stubbed: neither module.prop nor the running boot's state.json is touched
+new_case servicedhook
+M="$C/modules/rezygisk"; mkdir -p "$M"
+stub cp; stub rm
+sed "s|^MODDIR=/data/adb/modules/rezygisk\$|MODDIR=$M|" "$R/module/src/rezygisk.sh" > "$C/rezygisk.sh"
+if grep -qx "MODDIR=$M" "$C/rezygisk.sh"; then
+  (PATH="$S:$ORIG_PATH" sh "$C/rezygisk.sh") > "$C/out" 2>&1
   expect_eq "rezygisk.sh: enabled module exits 0" 0 "$?"
-  expect_eq "rezygisk.sh: enabled module leaves module.prop alone" "" "$(cat "$L")"
+  expect_eq "rezygisk.sh: enabled module leaves module.prop and state.json alone" "" "$(cat "$L")"
+else
+  bad "rezygisk.sh: enabled module" "MODDIR line not found in rezygisk.sh"
 fi
 # disabled module: rezygisk.sh with its MODDIR line pointed at a case dir
 new_case servicedhookdisabled
