@@ -138,6 +138,28 @@ static bool model_remove(struct plti *c, const char *l, const char *n) {
   return true;
 }
 
+/* a library the model hooks in: a symbol named in model_absent has no PLT
+   slot there, so its hook fails like plti_internal_add_hook (plti.c:324-328)
+   before any backup is written */
+static const char *model_absent[4];
+
+static void model_original(void) { _exit(4); }
+
+/* a hook PLTI accepts: its slot is added and the backup gets the original
+   target when still NULL (plti.c:339-341); a remove only reads it
+   (plti.c:552-569), so it stays set */
+static void model_hook(struct plti *c, const char *l, const char *n, void **b) {
+  model_add(c, l, n);
+  if (b && *b == NULL) *b = (void *)model_original;
+}
+
+static bool model_has(const char *n) {
+  for (size_t i = 0; i < sizeof(model_absent) / sizeof(*model_absent); i++)
+    if (model_absent[i] && strcmp(model_absent[i], n) == 0) return false;
+
+  return true;
+}
+
 static bool model_was_removed(const char *n) {
   for (int i = 0; i < model_removed_count; i++) if (strcmp(model_removed[i], n) == 0) return true;
 
@@ -149,12 +171,19 @@ static void model_reset(void) {
   memset(&plti_ctx, 0, sizeof(plti_ctx));
   model_fail = NULL;
   model_fail_times = 0;
+  memset(model_absent, 0, sizeof(model_absent));
   model_freed_count = model_stale_reads = model_double_frees = model_deinits = model_removed_count = 0;
 }
 
 bool plti_add_hook(struct plti *c, const char *l, const char *n, void *cb, void **b) {
-  (void)cb; (void)b;
-  if (plti_model) { model_add(c, l, n); return true; }
+  (void)cb;
+  if (plti_model) {
+    if (!model_has(n)) return false;
+
+    model_hook(c, l, n, b);
+
+    return true;
+  }
   for (int i = 0; i < plti_known_count; i++) if (strcmp(plti_known[i], l) == 0) return true;
 
   return false;
@@ -192,7 +221,14 @@ bool plti_add_manual_lib(struct plti *c, const char *p, uintptr_t b) {
 
   return true;
 }
-bool plti_add_hook_by_prefix(struct plti *c, const char *l, const char *n, void *cb, void **b) { (void)c; (void)l; (void)n; (void)cb; (void)b; return false; }
+bool plti_add_hook_by_prefix(struct plti *c, const char *l, const char *n, void *cb, void **b) {
+  (void)cb;
+  if (!plti_model || !model_has(n)) return false;
+
+  model_hook(c, l, n, b);
+
+  return true;
+}
 void csoloader_deinit(void) {}
 bool csoloader_abandon(struct csoloader *lib) { (void)lib; return true; }
 
@@ -862,7 +898,7 @@ static int test_failed_unhook_frees_names_once(void) {
   model_add(&plti_ctx, "libandroid_runtime.so", "fork");
   model_add(&plti_ctx, "libandroid_runtime.so", "fork");
   model_add(&plti_ctx, "libandroid_runtime.so", "strdup");
-  model_add(&plti_ctx, "libandroid_runtime.so", "_ZNK18FileDescriptorInfo14ReopenOrDetach");
+  model_hook(&plti_ctx, "libandroid_runtime.so", "_ZNK18FileDescriptorInfo14ReopenOrDetach", (void **)&old__ZNK18FileDescriptorInfo14ReopenOrDetach);
   model_add(&plti_ctx, "libart.so", "pthread_attr_setstacksize");
   model_fail = "fork";
   model_fail_times = 1;
@@ -877,13 +913,16 @@ static int test_failed_unhook_frees_names_once(void) {
 }
 
 /* a symbol that was never hooked fails to unhook without freeing anything:
-   the hooks after it are still removed */
+   the hooks after it are still removed. ReopenOrDetach has its backup but
+   no slot, as when PLTI wrote the backup (plti.c:339-341) and then failed
+   to set the GOT entry (plti.c:344-361) */
 static int test_unmatched_unhook_keeps_unhooking(void) {
   model_reset();
   model_add(&plti_ctx, "libandroid_runtime.so", "fork");
   model_add(&plti_ctx, "libandroid_runtime.so", "fork");
   model_add(&plti_ctx, "libandroid_runtime.so", "strdup");
   model_add(&plti_ctx, "libart.so", "pthread_attr_setstacksize");
+  old__ZNK18FileDescriptorInfo14ReopenOrDetach = (void (*)(void *, void *))model_original;
 
   run_unloader();
 
@@ -899,14 +938,19 @@ static int test_unmatched_unhook_keeps_unhooking(void) {
    The module paths stay empty: no module loads, each read is only counted. */
 static int t_property_get(const char *key, char *value, const char *default_value) { (void)key; (void)value; (void)default_value; return 0; }
 
-static void zygote_init_hooks(void) {
+/* zygote registers its hooks through hook_functions; absent names symbols
+   libandroid_runtime.so does not have */
+static void zygote_init_hooks_without(const char *absent1, const char *absent2) {
   model_reset();
-  model_add(&plti_ctx, "libandroid_runtime.so", "fork");
-  model_add(&plti_ctx, "libandroid_runtime.so", "strdup");
-  model_add(&plti_ctx, "libandroid_runtime.so", "property_get");
-  model_add(&plti_ctx, "libandroid_runtime.so", "_ZNK18FileDescriptorInfo14ReopenOrDetach");
+  model_absent[0] = absent1;
+  model_absent[1] = absent2;
+  hook_functions();
   old_property_get = t_property_get;
   module_reads = 0;
+}
+
+static void zygote_init_hooks(void) {
+  zygote_init_hooks_without(NULL, NULL);
 }
 
 /* the unhook of property_get fails in zygote and again in the child: later
@@ -948,6 +992,43 @@ static int test_property_get_unhooked_once(void) {
   return 1;
 }
 
+/* Android 18: libandroid_runtime.so has ReopenFile instead of
+   ReopenOrDetach. Zygote hooks ReopenFile, and the child's unloader
+   removes it with the other hooks and unmaps libzygisk.so */
+static int test_reopen_file_unhooked(void) {
+  zygote_init_hooks_without("_ZNK18FileDescriptorInfo14ReopenOrDetach", NULL);
+
+  char value[92];
+  new_property_get("ro.example", value, "");
+
+  run_unloader();
+
+  if (model_was_removed("_ZNK18FileDescriptorInfo10ReopenFile") && model_removed_count == 5 && enable_unloader && model_stale_reads == 0) return 0;
+
+  printf("ReopenFile hook %s, %d hooks removed, libzygisk.so %s\n", model_was_removed("_ZNK18FileDescriptorInfo10ReopenFile") ? "removed" : "not removed",
+         model_removed_count, enable_unloader ? "unmapped" : "kept");
+
+  return 1;
+}
+
+/* neither ReopenOrDetach nor ReopenFile could be hooked: the child's
+   unloader still removes the other hooks, and keeps libzygisk.so mapped */
+static int test_no_reopen_hook_keeps_zygisk(void) {
+  zygote_init_hooks_without("_ZNK18FileDescriptorInfo14ReopenOrDetach", "_ZNK18FileDescriptorInfo10ReopenFile");
+
+  char value[92];
+  new_property_get("ro.example", value, "");
+
+  run_unloader();
+
+  if (model_was_removed("fork") && model_was_removed("strdup") && model_was_removed("pthread_attr_setstacksize") &&
+      model_removed_count == 4 && !enable_unloader && model_stale_reads == 0) return 0;
+
+  printf("%d hooks removed, libzygisk.so %s\n", model_removed_count, enable_unloader ? "unmapped" : "kept");
+
+  return 1;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
@@ -975,6 +1056,8 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "unmatched_unhook_keeps_unhooking") == 0) return test_unmatched_unhook_keeps_unhooking();
   if (strcmp(argv[1], "property_get_unhook_fails") == 0) return test_property_get_unhook_fails();
   if (strcmp(argv[1], "property_get_unhooked_once") == 0) return test_property_get_unhooked_once();
+  if (strcmp(argv[1], "reopen_file_unhooked") == 0) return test_reopen_file_unhooked();
+  if (strcmp(argv[1], "no_reopen_hook_keeps_zygisk") == 0) return test_no_reopen_hook_keeps_zygisk();
 
   return 2;
 }
