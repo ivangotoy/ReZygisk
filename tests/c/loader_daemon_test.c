@@ -216,6 +216,79 @@ static int huge_module_count(bool info_request) {
   return result;
 }
 
+/* GetProcessFlags: ReZygiskd reads the process name into a 256-byte
+   buffer and drops the whole request for a longer one (zygiskd.c:454-460,
+   utils.c:399-403). The stand-in daemon reads what the loader sends,
+   reports the name length it got through a pipe and answers flags. */
+static int process_flags_name(size_t name_len) {
+  const char *dir = getenv("TEST_DIR");
+  if (dir == NULL) return 2;
+  mkdir(dir, 0700);
+  if (chdir(dir) == -1) return 2;
+  mkdir("rz", 0700);
+
+  const char *sock = "rz/" SOCKET_FILE_NAME;
+  unlink(sock);
+  int srv = socket(AF_UNIX, SOCK_STREAM, 0);
+  struct sockaddr_un addr = { .sun_family = AF_UNIX };
+  snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock);
+  if (srv == -1 || bind(srv, (struct sockaddr *)&addr, sizeof(addr)) == -1 || listen(srv, 1) == -1) return 2;
+
+  char *process = malloc(name_len + 1);
+  if (process == NULL) return 2;
+  for (size_t i = 0; i < name_len; i++) process[i] = (char)('a' + i % 26);
+  process[name_len] = '\0';
+
+  int report[2];
+  if (pipe(report) == -1) return 2;
+
+  pid_t pid = fork();
+  if (pid == -1) return 2;
+  if (pid == 0) {
+    alarm(5);
+    close(report[0]);
+    int c = accept(srv, NULL, NULL);
+    uint8_t action = 0;
+    uint32_t uid = 0;
+    size_t len = 0;
+    static char got[4096];
+    if (c == -1 || read(c, &action, 1) != 1 || read(c, &uid, 4) != 4 || read(c, &len, sizeof(len)) != (ssize_t)sizeof(len)) _exit(1);
+    if (len > sizeof(got)) _exit(1);
+    size_t have = 0;
+    while (have < len) {
+      ssize_t n = read(c, got + have, len - have);
+      if (n <= 0) _exit(1);
+      have += (size_t)n;
+    }
+    bool same = len <= name_len && memcmp(got, process, len) == 0;
+    uint32_t flags = 5;
+    write(c, &flags, 4);
+    close(c);
+    write(report[1], &len, sizeof(len));
+    _exit(action == GetProcessFlags && uid == 10123 && same ? 0 : 1);
+  }
+  close(srv);
+  close(report[1]);
+
+  fake_daemon = true;
+  uint32_t flags = rezygiskd_get_process_flags(10123, process);
+  fake_daemon = false;
+  int status = 0;
+  waitpid(pid, &status, 0);
+  size_t sent = SIZE_MAX;
+  if (read(report[0], &sent, sizeof(sent)) != (ssize_t)sizeof(sent)) sent = SIZE_MAX;
+  close(report[0]);
+  free(process);
+
+  size_t want = name_len > 256 ? 256 : name_len;
+  if (flags == 5 && sent == want && WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
+
+  printf("name of %zu bytes: sent %zu (zygiskd takes at most 256), flags %u, stand-in %s\n", name_len, sent, flags,
+         WIFEXITED(status) && WEXITSTATUS(status) == 0 ? "ok" : "got another request or name");
+
+  return 1;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
@@ -226,6 +299,8 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "get_info_name_too_long") == 0) return get_info_name_at_eof(1100);
   if (strcmp(argv[1], "read_modules_huge_count") == 0) return huge_module_count(false);
   if (strcmp(argv[1], "get_info_huge_count") == 0) return huge_module_count(true);
+  if (strcmp(argv[1], "process_flags_name") == 0) return process_flags_name(strlen("com.example.app:remote")) | process_flags_name(256);
+  if (strcmp(argv[1], "process_flags_long_name") == 0) return process_flags_name(300);
 
   return 2;
 }

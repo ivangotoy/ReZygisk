@@ -115,7 +115,13 @@ uint32_t rezygiskd_get_process_flags(uid_t uid, const char *const process) {
 
   safe_write(write_uint8_t(fd, (uint8_t)GetProcessFlags), "GetProcessFlags action", return 0);
   safe_write(write_uint32_t(fd, (uint32_t)uid), "uid", return 0);
-  safe_write(write_string(fd, process), "process name", return 0);
+
+  /* INFO: ReZygiskd drops the whole request for a name longer than its 256-byte
+             buffer (PROCESS_NAME_MAX_LEN): a longer one goes cut, so the uid is
+             still checked. */
+  char name[256 + 1];
+  snprintf(name, sizeof(name), "%s", process);
+  safe_write(write_string(fd, name), "process name", return 0);
 
   uint32_t res = 0;
   safe_read(read_uint32_t(fd, &res), "process flags", return 0);

@@ -841,6 +841,8 @@ c_test loader_daemon get_info_name_at_eof "loader rezygiskd_get_info: a module.p
 c_test loader_daemon get_info_name_too_long "loader rezygiskd_get_info: a name line longer than the line buffer is still refused"
 c_test loader_daemon read_modules_huge_count "loader rezygiskd_read_modules: a module count whose pointer list would not fit in memory allocates no list"
 c_test loader_daemon get_info_huge_count "loader rezygiskd_get_info: a module count whose pointer list would not fit in memory allocates no list"
+c_test loader_daemon process_flags_name "loader rezygiskd_get_process_flags: a process name of up to 256 bytes reaches zygiskd whole"
+c_test loader_daemon process_flags_long_name "loader rezygiskd_get_process_flags: a process name longer than the 256 bytes zygiskd reads is sent cut to 256 bytes instead of whole"
 
 c_build loader_socket "$R/tests/c/loader_socket_test.c"
 c_test loader_socket read_string_value "loader read_string: reads a string"
