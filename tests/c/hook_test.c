@@ -98,6 +98,27 @@ static void model_free(const void *p) {
   else if (model_freed_count < 64) model_freed[model_freed_count++] = p;
 }
 
+/* the original target PLTI saved for each hooked symbol, one distinct
+   value per symbol; a test that stands in its own original updates it */
+static char model_tokens[16];
+static char model_orig_name[16][64];
+static const void *model_orig[16];
+static int model_orig_count = 0;
+
+static int model_orig_index(const char *n) {
+  for (int i = 0; i < model_orig_count; i++) if (strcmp(model_orig_name[i], n) == 0) return i;
+  if (model_orig_count == 16) _exit(2);
+
+  snprintf(model_orig_name[model_orig_count], 64, "%s", n);
+  model_orig[model_orig_count] = &model_tokens[model_orig_count];
+
+  return model_orig_count++;
+}
+
+static void model_expect(const char *n, const void *original) {
+  model_orig[model_orig_index(n)] = original;
+}
+
 static void model_add(struct plti *c, const char *l, const char *n) {
   c->hooks = realloc(c->hooks, (c->hook_count + 1) * sizeof(*c->hooks));
   c->hooks[c->hook_count].lib_name = strdup(l);
@@ -106,7 +127,10 @@ static void model_add(struct plti *c, const char *l, const char *n) {
   c->hook_count++;
 }
 
-static bool model_remove(struct plti *c, const char *l, const char *n) {
+static bool model_remove(struct plti *c, const char *l, const char *n, void **o) {
+  /* PLTI refuses a remove without a saved original before it reads its table (plti.c:552-569) */
+  if (!o || *o == NULL) return false;
+
   bool match[64] = { false };
   size_t matching = 0;
   for (size_t i = 0; i < c->hook_count && i < 64; i++) {
@@ -117,6 +141,14 @@ static bool model_remove(struct plti *c, const char *l, const char *n) {
     matching++;
   }
   if (matching == 0) return false;
+
+  /* PLTI writes the given original back into each slot: another symbol's
+     original would leave the GOT calling the wrong function */
+  if (*o != model_orig[model_orig_index(n)]) {
+    printf("%s restored with another original\n", n);
+
+    _exit(5);
+  }
 
   bool fail = model_fail && strcmp(model_fail, n) == 0 && model_fail_times > 0;
   if (fail) model_fail_times--;
@@ -143,14 +175,18 @@ static bool model_remove(struct plti *c, const char *l, const char *n) {
    before any backup is written */
 static const char *model_absent[4];
 
-static void model_original(void) { _exit(4); }
+/* the backup gets the symbol's original target when still NULL
+   (plti.c:339-341); a remove only reads it (plti.c:552-569), so it
+   stays set */
+static void model_backup(const char *n, void **b) {
+  int k = model_orig_index(n);
+  if (b && *b == NULL) *b = (void *)model_orig[k];
+}
 
-/* a hook PLTI accepts: its slot is added and the backup gets the original
-   target when still NULL (plti.c:339-341); a remove only reads it
-   (plti.c:552-569), so it stays set */
+/* a hook PLTI accepts: its slot is added and its backup written */
 static void model_hook(struct plti *c, const char *l, const char *n, void **b) {
   model_add(c, l, n);
-  if (b && *b == NULL) *b = (void *)model_original;
+  model_backup(n, b);
 }
 
 static bool model_has(const char *n) {
@@ -172,7 +208,7 @@ static void model_reset(void) {
   model_fail = NULL;
   model_fail_times = 0;
   memset(model_absent, 0, sizeof(model_absent));
-  model_freed_count = model_stale_reads = model_double_frees = model_deinits = model_removed_count = 0;
+  model_freed_count = model_stale_reads = model_double_frees = model_deinits = model_removed_count = model_orig_count = 0;
 }
 
 bool plti_add_hook(struct plti *c, const char *l, const char *n, void *cb, void **b) {
@@ -211,8 +247,8 @@ static size_t companion_index = SIZE_MAX, module_dir_index = SIZE_MAX;
 int rezygiskd_get_module_dir(size_t i) { module_dir_index = i; return -1; }
 int rezygiskd_connect_companion(size_t i) { companion_index = i; return -1; }
 const char *read_std_string(const void *p) { (void)p; return ""; }
-bool plti_remove_hook_by_prefix(struct plti *c, const char *l, const char *n, void **o) { (void)o; return plti_model && model_remove(c, l, n); }
-bool plti_remove_hook(struct plti *c, const char *l, const char *n, void **o) { (void)o; return plti_model && model_remove(c, l, n); }
+bool plti_remove_hook_by_prefix(struct plti *c, const char *l, const char *n, void **o) { return plti_model && model_remove(c, l, n, o); }
+bool plti_remove_hook(struct plti *c, const char *l, const char *n, void **o) { return plti_model && model_remove(c, l, n, o); }
 bool plti_init(struct plti *c) { (void)c; return false; }
 bool plti_add_manual_lib(struct plti *c, const char *p, uintptr_t b) {
   (void)c;
@@ -882,6 +918,7 @@ static int t_setstacksize(void *target, size_t size) { (void)target; (void)size;
 
 static int run_unloader(void) {
   old_pthread_attr_setstacksize = t_setstacksize;
+  model_expect("pthread_attr_setstacksize", (const void *)t_setstacksize);
   enable_unloader = true;
   should_unmap_zygisk = true;
   zygisk_modules = NULL;
@@ -895,11 +932,11 @@ static int run_unloader(void) {
    names of the first and kept them in its table */
 static int test_failed_unhook_frees_names_once(void) {
   model_reset();
-  model_add(&plti_ctx, "libandroid_runtime.so", "fork");
-  model_add(&plti_ctx, "libandroid_runtime.so", "fork");
-  model_add(&plti_ctx, "libandroid_runtime.so", "strdup");
+  model_hook(&plti_ctx, "libandroid_runtime.so", "fork", (void **)&old_fork);
+  model_hook(&plti_ctx, "libandroid_runtime.so", "fork", (void **)&old_fork);
+  model_hook(&plti_ctx, "libandroid_runtime.so", "strdup", (void **)&old_strdup);
   model_hook(&plti_ctx, "libandroid_runtime.so", "_ZNK18FileDescriptorInfo14ReopenOrDetach", (void **)&old__ZNK18FileDescriptorInfo14ReopenOrDetach);
-  model_add(&plti_ctx, "libart.so", "pthread_attr_setstacksize");
+  model_hook(&plti_ctx, "libart.so", "pthread_attr_setstacksize", (void **)&old_pthread_attr_setstacksize);
   model_fail = "fork";
   model_fail_times = 1;
 
@@ -918,11 +955,11 @@ static int test_failed_unhook_frees_names_once(void) {
    to set the GOT entry (plti.c:344-361) */
 static int test_unmatched_unhook_keeps_unhooking(void) {
   model_reset();
-  model_add(&plti_ctx, "libandroid_runtime.so", "fork");
-  model_add(&plti_ctx, "libandroid_runtime.so", "fork");
-  model_add(&plti_ctx, "libandroid_runtime.so", "strdup");
-  model_add(&plti_ctx, "libart.so", "pthread_attr_setstacksize");
-  old__ZNK18FileDescriptorInfo14ReopenOrDetach = (void (*)(void *, void *))model_original;
+  model_hook(&plti_ctx, "libandroid_runtime.so", "fork", (void **)&old_fork);
+  model_hook(&plti_ctx, "libandroid_runtime.so", "fork", (void **)&old_fork);
+  model_hook(&plti_ctx, "libandroid_runtime.so", "strdup", (void **)&old_strdup);
+  model_hook(&plti_ctx, "libart.so", "pthread_attr_setstacksize", (void **)&old_pthread_attr_setstacksize);
+  model_backup("_ZNK18FileDescriptorInfo14ReopenOrDetach", (void **)&old__ZNK18FileDescriptorInfo14ReopenOrDetach);
 
   run_unloader();
 
@@ -946,6 +983,7 @@ static void zygote_init_hooks_without(const char *absent1, const char *absent2) 
   model_absent[1] = absent2;
   hook_functions();
   old_property_get = t_property_get;
+  model_expect("property_get", (const void *)t_property_get);
   module_reads = 0;
 }
 
