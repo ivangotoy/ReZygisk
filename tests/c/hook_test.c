@@ -84,6 +84,8 @@ static const char *model_fail = NULL;
 static int model_fail_times = 0;
 static const void *model_freed[64];
 static int model_freed_count = 0, model_stale_reads = 0, model_double_frees = 0, model_deinits = 0;
+/* hooks still in the table when PLTI is released (plti_deinit) */
+static size_t model_left_at_deinit = 0;
 static char model_removed[16][64];
 static int model_removed_count = 0;
 
@@ -209,6 +211,7 @@ static void model_reset(void) {
   model_fail_times = 0;
   memset(model_absent, 0, sizeof(model_absent));
   model_freed_count = model_stale_reads = model_double_frees = model_deinits = model_removed_count = model_orig_count = 0;
+  model_left_at_deinit = 0;
 }
 
 bool plti_add_hook(struct plti *c, const char *l, const char *n, void *cb, void **b) {
@@ -228,6 +231,7 @@ bool plti_deinit(struct plti *c) {
   if (!plti_model) return true;
 
   model_deinits++;
+  model_left_at_deinit = c->hook_count;
   for (size_t i = 0; i < c->hook_count; i++) {
     model_free(c->hooks[i].lib_name);
     model_free(c->hooks[i].name);
@@ -1067,6 +1071,37 @@ static int test_no_reopen_hook_keeps_zygisk(void) {
   return 1;
 }
 
+/* a library with both ReopenOrDetach and ReopenFile, and one with only
+   ReopenFile: when the child's unloader unmaps libzygisk.so, no hook
+   pointing into it is left in a GOT */
+static int test_unmap_leaves_no_hook(void) {
+  const char *absent[2] = { NULL, "_ZNK18FileDescriptorInfo14ReopenOrDetach" };
+  int bad = 0;
+
+  for (int i = 0; i < 2; i++) {
+    zygote_init_hooks_without(absent[i], NULL);
+
+    char value[92];
+    new_property_get("ro.example", value, "");
+
+    run_unloader();
+
+    if (!enable_unloader) { printf("%s: libzygisk.so kept\n", absent[i] ? "ReopenFile only" : "both symbols"); bad = 1; }
+    else if (model_left_at_deinit != 0) { printf("%s: %zu hooks left when libzygisk.so is unmapped\n", absent[i] ? "ReopenFile only" : "both symbols", model_left_at_deinit); bad = 1; }
+
+    old__ZNK18FileDescriptorInfo14ReopenOrDetach = NULL;
+    old__ZNK18FileDescriptorInfo10ReopenFile = NULL;
+    old_fork = NULL;
+    old_strdup = NULL;
+    old_property_get = NULL;
+    old_pthread_attr_setstacksize = NULL;
+    unloader_hooked = false;
+    property_get_hooked = false;
+  }
+
+  return bad;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
@@ -1096,6 +1131,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "property_get_unhooked_once") == 0) return test_property_get_unhooked_once();
   if (strcmp(argv[1], "reopen_file_unhooked") == 0) return test_reopen_file_unhooked();
   if (strcmp(argv[1], "no_reopen_hook_keeps_zygisk") == 0) return test_no_reopen_hook_keeps_zygisk();
+  if (strcmp(argv[1], "unmap_leaves_no_hook") == 0) return test_unmap_leaves_no_hook();
 
   return 2;
 }

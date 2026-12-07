@@ -779,8 +779,9 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook property_get_unhooked_once "loader: a property_get unhooked in zygote leaves the child unloader to remove the other hooks and unmap libzygisk.so"
   c_test hook reopen_file_unhooked "loader: where only ReopenFile exists (Android 18) zygote hooks it and the child unloader removes it before unmapping libzygisk.so"
   c_test hook no_reopen_hook_keeps_zygisk "loader: with neither ReopenOrDetach nor ReopenFile hooked the child unloader removes the other hooks and keeps libzygisk.so mapped"
+  c_test hook unmap_leaves_no_hook "loader: when the child unloader unmaps libzygisk.so no hook into it is left, with both ReopenOrDetach and ReopenFile present or only ReopenFile"
 else
-  CC_SKIPPED=$((CC_SKIPPED + 24))
+  CC_SKIPPED=$((CC_SKIPPED + 25))
   skip "loader: modules that fail to load are removed from zygiskd by their current index" "submodules not checked out (git submodule update --init)"
   skip "loader: after a removal zygiskd refused, a module asks for its own companion and module dir, not another module's" "submodules not checked out (git submodule update --init)"
   skip "loader: a module that never registers has no specialize hooks called (no stale table memory)" "submodules not checked out (git submodule update --init)"
@@ -805,6 +806,7 @@ else
   skip "loader: a property_get unhooked in zygote leaves the child unloader to remove the other hooks and unmap libzygisk.so" "submodules not checked out (git submodule update --init)"
   skip "loader: where only ReopenFile exists (Android 18) zygote hooks it and the child unloader removes it before unmapping libzygisk.so" "submodules not checked out (git submodule update --init)"
   skip "loader: with neither ReopenOrDetach nor ReopenFile hooked the child unloader removes the other hooks and keeps libzygisk.so mapped" "submodules not checked out (git submodule update --init)"
+  skip "loader: when the child unloader unmaps libzygisk.so no hook into it is left, with both ReopenOrDetach and ReopenFile present or only ReopenFile" "submodules not checked out (git submodule update --init)"
 fi
 
 # loader requests with a 200 ms ZYGISKD_PEER_TIMEOUT_MS
