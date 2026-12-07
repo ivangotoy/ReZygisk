@@ -15,6 +15,8 @@ if [ ! -f "$MODDIR/disable" ]; then
 fi
 
 # INFO: Resets ReZygisk's module.prop to its default state which is saved upon installation.
+#         The state.json of its last boot goes too: no monitor runs while it is disabled.
 cp "$MODDIR/module.prop.bak" "$MODDIR/module.prop"
+rm -f /data/adb/rezygisk/state.json 2>/dev/null || true
 
 exit 0

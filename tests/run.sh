@@ -214,7 +214,7 @@ expect_eq "post-fs-data: the longer abilist property wins" "zygisk-ptrace64 moni
 pfd_case pfdzygisk
 run_pfd ZYGISK_ENABLED=1 TEST_ABILIST=arm64-v8a
 expect_eq "post-fs-data: Magisk Zygisk enabled exits 0" 0 "$?"
-expect_eq "post-fs-data: Magisk Zygisk enabled touches nothing" "" "$(cat "$L")"
+expect_eq "post-fs-data: Magisk Zygisk enabled only removes the state.json of an earlier boot" "rm -f /data/adb/rezygisk/state.json" "$(cat "$L")"
 # a monitor started in the background writes its marker late: give it the time wait_file gives
 n=0; while [ ! -e "$C/launched" ] && [ "$n" -lt 10 ]; do sleep 0.1 2>/dev/null || sleep 1; n=$((n + 1)); done
 check "post-fs-data: Magisk Zygisk enabled starts no monitor" test ! -e "$C/launched"
@@ -319,6 +319,22 @@ else
   (PATH="$S:$ORIG_PATH" sh "$R/module/src/rezygisk.sh") > "$C/out" 2>&1
   expect_eq "rezygisk.sh: enabled module exits 0" 0 "$?"
   expect_eq "rezygisk.sh: enabled module leaves module.prop alone" "" "$(cat "$L")"
+fi
+# disabled module: rezygisk.sh with its MODDIR line pointed at a case dir
+new_case servicedhookdisabled
+M="$C/modules/rezygisk"; mkdir -p "$M"
+printf 'id=rezygisk\ndescription=Standalone implementation of Zygisk.\n' > "$M/module.prop.bak"
+printf 'id=rezygisk\ndescription=[old status] Standalone implementation of Zygisk.\n' > "$M/module.prop"
+: > "$M/disable"
+stub rm
+sed "s|^MODDIR=/data/adb/modules/rezygisk\$|MODDIR=$M|" "$R/module/src/rezygisk.sh" > "$C/rezygisk.sh"
+if grep -qx "MODDIR=$M" "$C/rezygisk.sh"; then
+  (PATH="$S:$ORIG_PATH" sh "$C/rezygisk.sh") > "$C/out" 2>&1
+  expect_eq "rezygisk.sh: disabled module exits 0" 0 "$?"
+  check "rezygisk.sh: disabled module restores module.prop from module.prop.bak" cmp -s "$M/module.prop.bak" "$M/module.prop"
+  expect_eq "rezygisk.sh: disabled module removes the state.json of its last boot" "rm -f /data/adb/rezygisk/state.json" "$(cat "$L")"
+else
+  bad "rezygisk.sh: disabled module" "MODDIR line not found in rezygisk.sh"
 fi
 
 echo "== verify.sh"

@@ -4,8 +4,9 @@ set -e
 
 MODDIR=${0%/*}
 if [ "$ZYGISK_ENABLED" ]; then
-  # INFO: No monitor runs this boot: no status of an earlier boot stays in module.prop
+  # INFO: No monitor runs this boot: no status of an earlier boot stays in module.prop or state.json
   cp "$MODDIR/module.prop.bak" "$MODDIR/module.prop" 2>/dev/null || true
+  rm -f /data/adb/rezygisk/state.json 2>/dev/null || true
   exit 0
 fi
 
