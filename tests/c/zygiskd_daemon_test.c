@@ -485,31 +485,34 @@ static int companion_handshake_stalls(bool check_end) {
   else printf("answer %u, expected 0\n", ack);
   close(fd);
 
+  /* the stalled companion ends once zygiskd gives up on it and closes its
+     end of the channel, while zygiskd itself keeps running */
+  if (result == 0 && check_end) {
+    snprintf(path, sizeof(path), "%s/stall.pid", dir);
+    FILE *pf = fopen(path, "r");
+    int cpid = 0;
+    if (pf == NULL || fscanf(pf, "%d", &cpid) != 1 || cpid <= 0) {
+      printf("stalled companion wrote no pid\n");
+      result = 1;
+    } else {
+      alarm(5);
+      int waited = 0;
+      while (!pid_exited((pid_t)cpid) && waited < 2000) { usleep(20000); waited += 20; }
+      if (!pid_exited((pid_t)cpid)) {
+        printf("stalled companion %d still running 2 s after zygiskd gave up on it\n", cpid);
+        kill((pid_t)cpid, SIGKILL);
+        result = 1;
+      } else if (pid_exited(daemon)) {
+        printf("zygiskd ended: the companion's end proves nothing\n");
+        result = 1;
+      }
+    }
+    if (pf) fclose(pf);
+  }
+
   out:
     kill(daemon, SIGKILL);
     waitpid(daemon, NULL, 0);
-
-    /* the stalled companion ends once zygiskd's end of its channel is closed,
-       instead of outliving the case */
-    if (result == 0 && check_end) {
-      snprintf(path, sizeof(path), "%s/stall.pid", dir);
-      FILE *pf = fopen(path, "r");
-      int cpid = 0;
-      if (pf == NULL || fscanf(pf, "%d", &cpid) != 1 || cpid <= 0) {
-        printf("stalled companion wrote no pid\n");
-        result = 1;
-      } else {
-        alarm(5);
-        int waited = 0;
-        while (!pid_exited((pid_t)cpid) && waited < 2000) { usleep(20000); waited += 20; }
-        if (!pid_exited((pid_t)cpid)) {
-          printf("stalled companion %d still running 2 s after zygiskd closed its channel\n", cpid);
-          kill((pid_t)cpid, SIGKILL);
-          result = 1;
-        }
-      }
-      if (pf) fclose(pf);
-    }
 
     return result;
 }
