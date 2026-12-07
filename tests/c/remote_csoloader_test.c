@@ -111,6 +111,7 @@ static int test_short_phdr_read(void) {
   if (write_elf(0x100, 0x2000, sizeof(ElfW(Ehdr)) + 8) == -1) return 2;
 
   int fd = open(fixture, O_RDONLY);
+  if (fd == -1) return 2;
   ElfW(Ehdr) eh;
   ElfW(Phdr) *phdr = NULL;
   ElfW(Addr) min_vaddr = 0;
