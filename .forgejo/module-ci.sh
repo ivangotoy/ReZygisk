@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Generic KernelSU module release pipeline (identical in every module repo).
 #
-#   module-ci.sh build <workdir>    no forge token: merge upstream, build the zip
+#   module-ci.sh build <workdir>    no forge token: check upstream is already on main, build the zip
 #                                   (the build runs as an unprivileged user)
 #   module-ci.sh release <workdir>  forge token: version + updateJson into the zip,
 #                                   draft -> upload -> download back and verify ->
@@ -14,7 +14,7 @@
 # publish leaves the merge on main (without a release).
 #
 # Per-repo settings: .forgejo/module-ci.conf (sourced shell)
-#   UPSTREAM_URL, UPSTREAM_BRANCH   upstream merged into main ("" = none)
+#   UPSTREAM_URL, UPSTREAM_BRANCH   upstream that must already be merged into main ("" = none)
 #   ZIP_PREFIX                      release zip name prefix
 #   VERSION_CODE_FLOOR              lowest versionCode allowed to release
 #   VERSION_CODE_OFFSET             added to the built versionCode (default 0)
@@ -74,6 +74,9 @@ if [ "$MODE" = build ]; then
         git fetch -q "$UPSTREAM_URL" "$UPSTREAM_BRANCH"
         UP_SHA="$(git rev-parse FETCH_HEAD)"
         UP_NAME="${UPSTREAM_URL#https://github.com/}"; UP_NAME="${UP_NAME%.git}"
+        # only upstream commits already on main (merged and gated there) are released
+        git merge-base --is-ancestor "$UP_SHA" HEAD \
+            || die "upstream $UP_SHA has commits not on main: merge and gate them first"
         if git merge-base --is-ancestor "$UP_SHA" HEAD; then
             log "upstream $UP_SHA already merged"
         else

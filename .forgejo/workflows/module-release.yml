@@ -1,4 +1,4 @@
-# Builds the module from main merged with upstream, releases it on this forge and
+# Builds the module from main (upstream must already be merged there), releases it on this forge and
 # points the module's updateJson at this repo. Logic: .forgejo/module-ci.sh,
 # per-repo settings: .forgejo/module-ci.conf.
 name: module-release

@@ -1344,6 +1344,45 @@ EOF
     build_step ok
     build_step failed
 
+    # A release builds only upstream commits that are already on main (merged and gated there):
+    # an upstream tip that is not an ancestor of the dispatched commit stops the build step before
+    # it merges or builds anything. Upstream is a local bare repo.
+    # up_case <ahead|merged> <name>
+    up_case() {
+        _b="$BW/up-$1"; _u="$BW/upstream-$1.git"; mkdir -p "$_b/.forgejo"
+        cp "$R/.forgejo/module-ci.sh" "$_b/.forgejo/"
+        printf 'UPSTREAM_URL="%s"\nUPSTREAM_BRANCH=main\nbuild() { echo zip > "$OUT/module.zip"; }\n' "$_u" > "$_b/.forgejo/module-ci.conf"
+        (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
+        git init -q --bare "$_u" && git -C "$_b" push -q "$_u" HEAD:refs/heads/main
+        if [ "$1" = ahead ]; then
+            git clone -q -b main "$_u" "$BW/upclone-$1" && git -C "$BW/upclone-$1" -c user.name=u -c user.email=u@example.invalid \
+                commit -q --allow-empty -m "upstream commit not on main" && git -C "$BW/upclone-$1" push -q origin HEAD:refs/heads/main
+        fi
+        _base=$(git -C "$_b" rev-parse HEAD); _tip=$(git --git-dir="$_u" rev-parse main 2>/dev/null)
+        # the fixture itself: ahead = a child of the dispatched commit, merged = the dispatched commit
+        if [ "$1" = ahead ]; then _fx=$(git --git-dir="$_u" rev-parse "main^" 2>/dev/null); else _fx=$_tip; fi
+        if [ -z "$_tip" ] || [ "$_fx" != "$_base" ] || { [ "$1" = ahead ] && [ "$_tip" = "$_base" ]; }; then
+            bad "build step upstream $2: fixture setup failed, not run"; return
+        fi
+        : > "$_b/setpriv.log"
+        if [ "$(PATH="$BW/bin:$PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
+            bad "build step upstream $2: setpriv stub not first on PATH, not run"; return
+        fi
+        if _k=$(bw_kill_lines "$_b/.forgejo/module-ci.sh"); then bad "build step upstream $2: kill outside setpriv, not run" "$_k"; return; fi
+        _rc=0
+        (cd "$_b" && env PATH="$BW/bin:$PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid \
+            REPOSITORY=owner/repo BASE_SHA="$_base" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
+        _got="rc=$([ "$_rc" = 0 ] && echo 0 || echo 1) zip=$([ -f "$_b/.ci-out/module.zip" ] && echo yes || echo no) head=$([ "$(git -C "$_b" rev-parse HEAD)" = "$_base" ] && echo base || echo moved)"
+        if [ "$1" = ahead ]; then
+            _want="rc=1 zip=no head=base"
+            grep -q "^ERROR: upstream [0-9a-f]* has commits not on main" "$_b/out.log" || _got="$_got (no refusal message)"
+        else _want="rc=0 zip=yes head=base"; fi
+        [ "$_want" = "$_got" ] || _got="$_got; log: $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
+        expect_eq "module-ci.sh build step upstream: $2" "$_want" "$_got"
+    }
+    up_case ahead "a tip not yet on main stops the build, nothing merged or built"
+    up_case merged "a tip already on main builds"
+
     # After the build, root reads .ci-out/upstream-desc and writes .ci-out/desc, which the build user
     # owned: a link it leaves there (or .ci-out replaced by a link) must not turn them into root's read
     # or write of a file elsewhere. build() plants the link to a victim outside the work tree; the
