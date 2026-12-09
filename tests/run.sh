@@ -65,6 +65,13 @@ EOF
   chmod +x "$S/getprop"
 }
 
+# shell for the module scripts: they use [[ ]] (busybox ash and mksh run them
+# on the device); a host sh without it (dash) would take the 32-bit paths
+MODSH=sh
+for s in sh mksh bash; do
+  if have "$s" && "$s" -c '[[ ab == *b* ]]' 2>/dev/null; then MODSH=$s; break; fi
+done
+
 # which stub: finds magisk only when TEST_MAGISK=1
 stub_which() {
   cat > "$S/which" <<'EOF'
@@ -188,7 +195,7 @@ pfd_case() {
 }
 
 # run_* <VAR=value>...: the assignments are exported to that run only
-run_pfd() { (cd "$C" && for a in "$@"; do export "$a"; done && PATH="$S:$ORIG_PATH" sh "$M/post-fs-data.sh") > "$C/out" 2>&1; }
+run_pfd() { (cd "$C" && for a in "$@"; do export "$a"; done && PATH="$S:$ORIG_PATH" "$MODSH" "$M/post-fs-data.sh") > "$C/out" 2>&1; }
 
 pfd_case pfd64
 run_pfd TEST_ABILIST_SYSTEM=arm64-v8a,armeabi-v7a,armeabi TEST_ABILIST=arm64-v8a
@@ -519,7 +526,7 @@ fi
 sed -n '/^SUPPORTS_32BIT=false$/,/^  ui_print "- Device supports 64-bit"$/p' "$R/module/src/customize.sh" > "$W/abi.sh"
 printf 'fi\necho "32=$SUPPORTS_32BIT 64=$SUPPORTS_64BIT"\n' >> "$W/abi.sh"
 abi_case() {
-  got=$(CPU_ABIS=$1 sh -c 'ui_print() { :; }; . "$0"' "$W/abi.sh" 2>&1)
+  got=$(CPU_ABIS=$1 "$MODSH" -c 'ui_print() { :; }; . "$0"' "$W/abi.sh" 2>&1)
   expect_eq "customize: abilist $1 gives $2" "$2" "$got"
 }
 if grep -q 'SUPPORTS_64BIT=true' "$W/abi.sh"; then
