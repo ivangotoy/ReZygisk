@@ -1280,6 +1280,37 @@ else
     skip "release versionCode" "bash/python3/git missing"
 fi
 
+# --- release input (module-ci.sh release): the release is of the dispatched commit itself. A src
+# file and a merge.bundle the build user left in .ci-out are not read: nothing is fetched, merged or
+# pushed. Real: log/die and the statements from the build-results check to the zip copy, cut from
+# .forgejo/module-ci.sh; the work tree is a local repo with two commits.
+if command -v bash >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
+    PW="$W"/release-src; rm -rf "$PW"; mkdir -p "$PW/repo" "$PW/out" "$PW/rel"
+    {
+        echo 'set -euo pipefail'
+        sed -n '/^log() {/p; /^die() {/p' "$R/.forgejo/module-ci.sh"
+        sed -n '/^# build results are data owned by the build user/,/^cp "\$OUT\/module.zip" "\$REL\/module.zip"$/p' "$R/.forgejo/module-ci.sh"
+        echo 'echo "SRC_SHA=$SRC_SHA DESC=$DESC"'
+    } > "$PW/src.sh"
+    if (cd "$PW/repo" && git init -q && : > a && git add a && git -c user.name=t -c user.email=t@example.invalid commit -qm a \
+        && : > b && git add b && git -c user.name=t -c user.email=t@example.invalid commit -qm b) > /dev/null 2>&1; then
+        _base=$(git -C "$PW/repo" rev-parse HEAD~1); _other=$(git -C "$PW/repo" rev-parse HEAD)
+        printf '%s\n%s\n' "$_other" "$_other" > "$PW/out/src"; : > "$PW/out/merge.bundle"
+        echo 'fork main' > "$PW/out/desc"; : > "$PW/out/module.zip"
+        got=$(cd "$PW/repo" && env OUT="$PW/out" REL="$PW/rel" BASE_SHA="$_base" UPSTREAM_URL="$PW/none" UPSTREAM_BRANCH=main \
+            bash "$PW/src.sh" 2> "$PW/err") || got="fails: $(tail -n 1 "$PW/err")"
+        if [ "$got" = "SRC_SHA=$_base DESC=fork main" ] && [ -f "$PW/rel/module.zip" ]; then
+            ok "release: a src and merge.bundle the build user left are not read, the dispatched commit is released"
+        else
+            bad "release: a src and merge.bundle the build user left are not read, the dispatched commit is released" "got $got"
+        fi
+    else
+        bad "release input: fixture repository" "git commit failed, not run"
+    fi
+else
+    skip "release input" "bash/git missing"
+fi
+
 # build step (module-ci.sh build): whatever the build user started is killed after the build,
 # failed or not. setpriv and chown are stubs: the stub runs only the build-user step and records
 # every other call without running it (here the test user may well be the build uid, and
