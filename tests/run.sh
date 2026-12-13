@@ -1182,6 +1182,7 @@ node_test error_log_exec_throws "WebUI: a log command whose exec cannot run leav
 node_test module_names_in_order "WebUI: each module shows its own name, also next to modules without one"
 node_test home_zygote64_not_injected "WebUI: a 64-bit zygote reported as not injected is shown as not injected"
 node_test daemon_reason_shown "WebUI: Home shows why a ReZygiskd is not running, as text"
+node_test daemon_reason_readable "WebUI: the ReZygiskd reason on the Home status card has the card's text colour, readable in the light theme"
 node_test monitor_reason_shown "WebUI: Actions shows why the monitor stopped, as text, until a button changes the state"
 node_test monitor_ctl_binary "WebUI: the monitor buttons use the installed zygisk-ptrace, also on 32-bit-only devices"
 node_test actions_listeners_once "WebUI: a monitor button tap runs one command, also after the Actions page was opened several times"

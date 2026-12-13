@@ -302,6 +302,15 @@ switch (testCase) {
     if (!readFileSync(join(root, 'webroot', 'js', 'pages', 'actions', 'index.html'), 'utf8').includes('id="monitor_reason"')) fail('actions/index.html has no monitor_reason element')
     break
   }
+  case 'daemon_reason_readable': {
+    // the daemon reason sits on the status card: it takes the card's text colour (lock, as the
+    // status beside it), not the --desc grey, which the light theme sets to the card colour
+    const html = readFileSync(join(root, 'webroot', 'js', 'pages', 'home', 'index.html'), 'utf8')
+    const tag = (html.match(/<div\b[^>]*id="rezygiskd_reason"[^>]*>/) || [''])[0]
+    const cls = ((tag.match(/class="([^"]*)"/) || [, ''])[1]).split(/\s+/)
+    if (!cls.includes('lock') || cls.includes('desc')) fail(`rezygiskd_reason classes: ${JSON.stringify(cls)} (expected lock, not desc)`)
+    break
+  }
   case 'monitor_ctl_binary': {
     // the monitor buttons reach whichever zygisk-ptrace is installed
     currentPage = 'actions'
