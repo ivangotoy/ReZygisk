@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,11 +33,58 @@ static bool fail_realloc = false;
 static void *t_realloc(void *p, size_t size);
 #define realloc(p, n) t_realloc(p, n)
 
+/* mmap/mremap: fail_mremap_call fails that call (counted in mremap_calls), fail_fixed_mmap fails
+   a MAP_FIXED map, and misplace_hinted_mmap places one hinted reservation away from its hint
+   (at misplaced_at), the ways the kernel can refuse or move them; with no_hinted_mmap set a
+   reservation at a hint ends the test (none is made under an unlimited stack limit) */
+static int fail_mremap_call = 0, mremap_calls = 0;
+static bool fail_fixed_mmap = false, misplace_hinted_mmap = false, no_hinted_mmap = false;
+static uintptr_t misplaced_at = 0;
+static void *t_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off);
+static void *t_mremap(void *old, size_t old_len, size_t new_len, int flags, void *new_addr);
+#define mmap(a, l, p, f, fd, o) t_mmap(a, l, p, f, fd, o)
+#define mremap(o, ol, nl, f, n) t_mremap(o, ol, nl, f, n)
+
 #include "../../loader/src/injector/hook.c"
 
 #undef pthread_mutex_lock
 #undef malloc
 #undef realloc
+#undef mmap
+#undef mremap
+
+static void *t_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
+  if (no_hinted_mmap && addr && !(flags & MAP_FIXED)) {
+    printf("a backup page was reserved at a hint under an unlimited stack limit\n");
+    fflush(stdout);
+
+    _exit(1);
+  }
+  if (fail_fixed_mmap && (flags & MAP_FIXED)) {
+    errno = ENOMEM;
+
+    return MAP_FAILED;
+  }
+  if (misplace_hinted_mmap && addr && !(flags & MAP_FIXED)) {
+    misplace_hinted_mmap = false;
+    void *p = mmap(NULL, len, prot, flags, fd, off);
+    if (p != MAP_FAILED) misplaced_at = (uintptr_t)p;
+
+    return p;
+  }
+
+  return mmap(addr, len, prot, flags, fd, off);
+}
+
+static void *t_mremap(void *old, size_t old_len, size_t new_len, int flags, void *new_addr) {
+  if (++mremap_calls == fail_mremap_call) {
+    errno = ENOMEM;
+
+    return MAP_FAILED;
+  }
+
+  return mremap(old, old_len, new_len, flags, new_addr);
+}
 
 static void *t_realloc(void *p, size_t size) {
   if (!fail_realloc) return realloc(p, size);
@@ -902,8 +950,9 @@ static int jni_unstashed_case(enum unstashed_kind kind) {
     }
   } else {
     fail_realloc = kind == UNSTASHED_UNTRACKED;
+    no_hinted_mmap = kind == UNSTASHED_ZYGOTE;
     do_hook_zygote(env);
-    fail_realloc = false;
+    fail_realloc = no_hinted_mmap = false;
     if (art_slot[0] == orig || nativeForkAndSpecialize_orig != (void *)orig) {
       printf("nativeForkAndSpecialize not hooked: slot %#lx, backup %p\n", (unsigned long)art_slot[0], nativeForkAndSpecialize_orig);
 
@@ -1033,6 +1082,100 @@ static int art_sync_case(enum sync_kind kind) {
 
   printf("after cleanup: slots %#lx %#lx (original %#lx %#lx), word %#lx, page shared %d\n", (unsigned long)after[0], (unsigned long)after[1],
          (unsigned long)origs[0], (unsigned long)origs[1], (unsigned long)word, (int)shared);
+
+  return 1;
+}
+
+/* ---- ART page stash when the kernel refuses a step ----
+   One method in an anonymous page, a finite stack limit (so the page is stashed). The mmap and
+   mremap stand-ins fail one step of stash_art_page or rz_cleanup, or place the first
+   reservation away from its hint. MOVE: moving the page to its backup fails. ANON: mapping
+   the anonymous copy at the page fails (the page is moved back). In both the page is not
+   stashed: the hook goes into the page itself and gets its original entry back at cleanup.
+   BACK: moving the backup back at cleanup fails. The page keeps the copy that holds the hook,
+   so libzygisk.so must stay mapped. ELSEWHERE: a reservation the kernel placed away from the
+   hint is not taken as the backup; the backup is a page reserved at its hint. */
+enum stash_case { STASH_MOVE, STASH_ANON, STASH_BACK, STASH_ELSEWHERE };
+
+static int stash_fault_case(enum stash_case kind) {
+  struct rlimit stack;
+  if (getrlimit(RLIMIT_STACK, &stack) == -1) return 2;
+  if (stack.rlim_cur == RLIM_INFINITY) {
+    stack.rlim_cur = stack.rlim_max == RLIM_INFINITY || stack.rlim_max > 8 << 20 ? 8 << 20 : stack.rlim_max;
+    if (setrlimit(RLIMIT_STACK, &stack) == -1) return 2;
+  }
+
+  long page = sysconf(_SC_PAGESIZE);
+  const uintptr_t orig = 0x1234;
+  art_slot = mmap(NULL, (size_t)page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (art_slot == MAP_FAILED) return 2;
+  art_slot[0] = orig;
+
+  struct JNINativeInterface table = {
+    .FindClass = f_FindClass, .GetMethodID = ju_GetMethodID, .GetStaticMethodID = f_GetStaticMethodID,
+    .ToReflectedMethod = f_ToReflectedMethod, .CallIntMethod = f_CallIntMethod, .ExceptionCheck = f_ExceptionCheck,
+    .ExceptionClear = f_ExceptionClear, .DeleteLocalRef = f_DeleteLocalRef, .GetLongField = ju_GetLongField,
+    .RegisterNatives = ju_RegisterNatives
+  };
+  JNIEnv env_table = &table;
+  JNIEnv *env = &env_table;
+  can_hook_jni = true;
+  MODIFIER_NATIVE = 0x100;
+  art_method_field = (jfieldID)1;
+  data_offset = 0;
+
+  if (kind == STASH_MOVE) fail_mremap_call = 1;
+  if (kind == STASH_ANON) fail_fixed_mmap = true;
+  if (kind == STASH_ELSEWHERE) misplace_hinted_mmap = true;
+  mremap_calls = 0;
+  do_hook_zygote(env);
+  fail_fixed_mmap = misplace_hinted_mmap = false;
+  if (art_slot[0] == orig || nativeForkAndSpecialize_orig != (void *)orig) {
+    printf("nativeForkAndSpecialize not hooked: slot %#lx, backup %p\n", (unsigned long)art_slot[0], nativeForkAndSpecialize_orig);
+
+    return 1;
+  }
+
+  size_t want_stashed = kind == STASH_MOVE || kind == STASH_ANON ? 0 : 1;
+  if (jni_hook_list_count != want_stashed) {
+    printf("%zu page(s) stashed, expected %zu\n", jni_hook_list_count, want_stashed);
+
+    return 1;
+  }
+
+  if (kind == STASH_ELSEWHERE) {
+    uintptr_t backup = jni_hook_list[0].backup;
+    if (misplaced_at == 0 || backup == misplaced_at) {
+      printf("backup at %#lx, the reservation placed away from its hint at %#lx (0: none was placed)\n", (unsigned long)backup, (unsigned long)misplaced_at);
+
+      return 1;
+    }
+  }
+
+  if (kind == STASH_BACK) fail_mremap_call = mremap_calls + 1;
+
+  struct zygisk_context ctx;
+  memset(&ctx, 0, sizeof(ctx));
+  ctx.env = env;
+  ctx.pid = 0;
+  enable_unloader = false;
+  rz_cleanup(&ctx);
+  fail_mremap_call = 0;
+  if (!enable_unloader) {
+    printf("rz_cleanup did not run to its end\n");
+
+    return 2;
+  }
+
+  switch (kind) {
+    case STASH_MOVE:
+    case STASH_ANON:
+    case STASH_ELSEWHERE: if (art_slot[0] == orig && should_unmap_zygisk) return 0; break;
+    /* the page still holds the hook: libzygisk.so stays mapped */
+    case STASH_BACK: if (art_slot[0] != orig && !should_unmap_zygisk) return 0; break;
+  }
+
+  printf("after cleanup: slot %#lx (original %#lx), unmap libzygisk.so %d\n", (unsigned long)art_slot[0], (unsigned long)orig, (int)should_unmap_zygisk);
 
   return 1;
 }
@@ -1455,6 +1598,10 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "art_page_stashed_once") == 0) return art_sync_case(SYNC_TWO);
   if (strcmp(argv[1], "art_page_foreign_word_kept") == 0) return art_sync_case(SYNC_FOREIGN);
   if (strcmp(argv[1], "art_page_synced_before_fork") == 0) return art_sync_case(SYNC_FORK);
+  if (strcmp(argv[1], "art_page_move_fails") == 0) return stash_fault_case(STASH_MOVE);
+  if (strcmp(argv[1], "art_page_anon_map_fails") == 0) return stash_fault_case(STASH_ANON);
+  if (strcmp(argv[1], "art_page_move_back_fails") == 0) return stash_fault_case(STASH_BACK);
+  if (strcmp(argv[1], "art_page_reserved_elsewhere") == 0) return stash_fault_case(STASH_ELSEWHERE);
   if (strcmp(argv[1], "jni_missing_class_keeps_names") == 0) return test_jni_missing_class_keeps_names();
   if (strcmp(argv[1], "register_table_race") == 0) return table_race(false);
   if (strcmp(argv[1], "exclude_table_race") == 0) return table_race(true);
