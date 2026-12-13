@@ -775,6 +775,10 @@ c_test loader_misc maps_parsed "loader parse_maps: entries parsed and freed"
 c_test loader_misc empty_maps_no_leak "loader parse_maps: no mapping found leaves nothing allocated"
 c_test loader_misc last_line_without_newline "loader parse_maps: last line without a newline keeps its path"
 
+c_build injector_entry "$R/tests/c/injector_entry_test.c" -I"$R/loader/src/injector"
+c_test injector_entry stale_message_cleared "loader entry: a stale ptrace message the tracer reports is cleared with the seccomp event"
+c_test injector_entry no_message_no_clear "loader entry: with no stale ptrace message no seccomp filter is installed"
+
 c_build ptracer_trace "$R/tests/c/ptracer_trace_test.c"
 c_test ptracer_trace sigcont_detaches "zygisk-ptrace trace_zygote: SIGCONT after injection detaches and succeeds"
 c_test ptracer_trace unexpected_stop_detaches "zygisk-ptrace trace_zygote: another stop after injection detaches and keeps the injected zygote"
