@@ -255,8 +255,6 @@ static int test_clean_ns_failure_reaps_child(void) {
   return 1;
 }
 
-/* a successful save_mns_fd(Mounted) logs no error (LOGx used without
-   braces under an if must stay a single statement) */
 /* a state that is neither Clean nor Mounted is refused before any work:
    such an fd would be cached nowhere and never closed */
 static int test_mns_unknown_state_refused(void) {
@@ -287,6 +285,8 @@ static int test_saved_ns_fd_cloexec(void) {
   return 1;
 }
 
+/* a successful save_mns_fd(Mounted) logs no error (LOGx used without
+   braces under an if must stay a single statement) */
 static int test_mounted_ns_logs_no_error(void) {
   if (make_test_dir() == -1) return 2;
 

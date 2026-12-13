@@ -502,8 +502,6 @@ static int test_prop_rewrite_exact(void) {
   return 0;
 }
 
-/* a write that fails part way (file size limit, like a full disk) must
-   leave the old module.prop as it was */
 /* a monitor started again without a reboot: module.prop still holds the status of the first
    run; the new status replaces it (built from the installed module.prop.bak), it is not
    added in front of it */
@@ -537,6 +535,8 @@ static int test_restart_one_status(void) {
   return 1;
 }
 
+/* a write that fails part way (file size limit, like a full disk) must
+   leave the old module.prop as it was */
 static int test_prop_write_failure_keeps_old(void) {
   if (write_prop(PROP_FIXTURE) == -1) return 2;
 

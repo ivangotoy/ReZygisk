@@ -88,13 +88,13 @@ static DIR *t_opendir(const char *path) { char b[PATH_MAX]; return opendir(t_map
 static int t_access(const char *path, int mode) { char b[PATH_MAX]; return access(t_map(path, b, sizeof(b)), mode); }
 static int t_open(const char *path, int flags, ...) { char b[PATH_MAX]; return open(t_map(path, b, sizeof(b)), flags); }
 
-/* Stand-in for the companion process: handshake like companion_entry(),
-   then for each client fd report through it whether that fd blocks
-   without a timeout (ack 1) or not (ack 2 or 3). */
 /* when set, the companion never answers its handshake: it reads until
    zygiskd closes the channel (at most 30 s), so it does not outlive the case */
 static bool stall_companion = false;
 
+/* Stand-in for the companion process: handshake like companion_entry(),
+   then for each client fd report through it whether that fd blocks
+   without a timeout (ack 1) or not (ack 2 or 3). */
 static void fake_companion(int fd) {
   if (stall_companion) {
     char pid_path[PATH_MAX];
