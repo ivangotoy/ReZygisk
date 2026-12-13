@@ -139,6 +139,18 @@ static size_t plt_hook_list_count = 0;
 static struct jni_hook_entry *jni_hook_list = NULL;
 static size_t jni_hook_list_count = 0;
 
+/* INFO: Hooked ART entries whose page could not be stashed: the hook went into the ART
+           page itself, so rz_cleanup writes the original entry back. untracked: one of
+           them could not be recorded. */
+struct jni_unstashed_entry {
+  uintptr_t slot;
+  uintptr_t orig;
+};
+
+static struct jni_unstashed_entry *jni_unstashed_list = NULL;
+static size_t jni_unstashed_list_count = 0;
+static bool jni_unstashed_untracked = false;
+
 struct rezygisk_module *zygisk_modules = NULL;
 size_t zygisk_module_length = 0;
 
@@ -460,6 +472,26 @@ static void stash_art_page(uintptr_t addr) {
   jni_hook_list[jni_hook_list_count++] = (struct jni_hook_entry){ .orig = page, .backup = (uintptr_t)backup };
 }
 
+/* INFO: Records a hooked entry whose page stash_art_page left as the ART page itself */
+static void jni_unstashed_add(uintptr_t slot, uintptr_t orig) {
+  uintptr_t page = slot & ~((uintptr_t)getpagesize() - 1);
+  for (size_t i = 0; i < jni_hook_list_count; i++) {
+    if (jni_hook_list[i].orig == page) return;
+  }
+
+  struct jni_unstashed_entry *tmp_list = realloc(jni_unstashed_list, (jni_unstashed_list_count + 1) * sizeof(struct jni_unstashed_entry));
+  if (!tmp_list) {
+    LOGE("Failed to reallocate buffer for unstashed JNI hook list");
+
+    jni_unstashed_untracked = true;
+
+    return;
+  }
+  jni_unstashed_list = tmp_list;
+
+  jni_unstashed_list[jni_unstashed_list_count++] = (struct jni_unstashed_entry){ .slot = slot, .orig = orig };
+}
+
 static bool can_hook_jni = false;
 static jint MODIFIER_NATIVE = 0;
 static jmethodID member_getModifiers = NULL;
@@ -524,6 +556,7 @@ void hook_jni_methods(JNIEnv *env, const char *clz, JNINativeMethod *methods, in
 
     void *orig = amethod_get_data((uintptr_t)art_method);
     nm->fnPtr = orig;
+    jni_unstashed_add((uintptr_t)art_method + data_offset, (uintptr_t)orig);
 
     LOGV("replaced %s %s orig %p: %s", clz, nm->name, orig, nm->signature);
 
@@ -1559,6 +1592,23 @@ static void rz_cleanup(struct zygisk_context *ctx) {
     jni_hook_list = NULL;
     jni_hook_list_count = 0;
   }
+
+  /* INFO: ReZygisk's own hooks on pages that could not be stashed went into the ART page
+             itself (into the backup, when a later method stashed that page): write their
+             original entries back, after the remap above, or they would point into
+             libzygisk.so after its unmap. Module hooks stay, as sync_art_pages keeps them on
+             stashed pages. One that could not be recorded keeps libzygisk.so mapped. */
+  for (size_t i = 0; i < jni_unstashed_list_count; i++) {
+    uintptr_t orig = jni_unstashed_list[i].orig;
+    if (!orig || (orig != (uintptr_t)nativeForkAndSpecialize_orig && orig != (uintptr_t)nativeSpecializeAppProcess_orig &&
+        orig != (uintptr_t)nativeForkSystemServer_orig)) continue;
+
+    *(uintptr_t *)jni_unstashed_list[i].slot = orig;
+  }
+  free(jni_unstashed_list);
+  jni_unstashed_list = NULL;
+  jni_unstashed_list_count = 0;
+  if (jni_unstashed_untracked) should_unmap_zygisk = false;
 
   for (size_t i = 0; i < ctx->register_info_count; i++) {
     regfree(&ctx->register_info[i].regex);

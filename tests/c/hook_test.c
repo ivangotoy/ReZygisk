@@ -27,10 +27,24 @@ static void *t_malloc(size_t size);
 static int t_mutex_lock(pthread_mutex_t *m);
 #define pthread_mutex_lock(m) t_mutex_lock(m)
 
+/* realloc: with fail_realloc set, every call fails like out of memory */
+static bool fail_realloc = false;
+static void *t_realloc(void *p, size_t size);
+#define realloc(p, n) t_realloc(p, n)
+
 #include "../../loader/src/injector/hook.c"
 
 #undef pthread_mutex_lock
 #undef malloc
+#undef realloc
+
+static void *t_realloc(void *p, size_t size) {
+  if (!fail_realloc) return realloc(p, size);
+
+  errno = ENOMEM;
+
+  return NULL;
+}
 
 /* fork() of the test's own children (hook.c above keeps the real one): a failed fork is a
    fixture error, never a child that "exited 0" (waitpid(-1) leaves the status untouched) */
@@ -811,6 +825,124 @@ static int test_jni_hook_page_restored(void) {
   return 1;
 }
 
+/* ---- JNI hooks on an ArtMethod page that could not be stashed ----
+   With no backup address (unlimited stack limit) or no memory for the list, the hook goes into
+   the ART page itself, and remapping stashed pages in rz_cleanup does not undo it. libzygisk.so
+   is unmapped after cleanup, so ReZygisk's own hooks get their original entry back (or, when one
+   could not be recorded, libzygisk.so stays mapped); a module's hook stays, as on a stashed page.
+   Two methods share the page here: nativeForkAndSpecialize in art_slot[0] and, for the "later
+   stashed" case, nativeSpecializeAppProcess in art_slot[1], whose lookup lowers the stack limit
+   so that its stash, of the page already holding the first hook, succeeds. */
+enum unstashed_kind { UNSTASHED_ZYGOTE, UNSTASHED_MODULE, UNSTASHED_UNTRACKED, UNSTASHED_LATER_STASHED };
+static bool answer_second = false;
+
+static jmethodID ju_GetMethodID(JNIEnv *e, jclass c, const char *n, const char *s) {
+  (void)e; (void)c;
+  if (strcmp(n, nativeForkAndSpecialize_methods[0].name) == 0 && strcmp(s, nativeForkAndSpecialize_methods[0].signature) == 0) return (jmethodID)1;
+  if (!answer_second || strcmp(n, nativeSpecializeAppProcess_methods[0].name) != 0 || strcmp(s, nativeSpecializeAppProcess_methods[0].signature) != 0) return NULL;
+
+  struct rlimit stack;
+  if (getrlimit(RLIMIT_STACK, &stack) == 0) {
+    stack.rlim_cur = 8 << 20;
+    setrlimit(RLIMIT_STACK, &stack);
+  }
+
+  return (jmethodID)2;
+}
+static jlong ju_GetLongField(JNIEnv *e, jobject o, jfieldID f) { (void)e; (void)f; return (jlong)(uintptr_t)&art_slot[(uintptr_t)o == 2]; }
+static jint ju_RegisterNatives(JNIEnv *e, jclass c, const JNINativeMethod *m, jint n) {
+  (void)e; (void)c;
+  for (jint i = 0; i < n; i++) {
+    if (strcmp(m[i].name, nativeForkAndSpecialize_methods[0].name) == 0) art_slot[0] = (uintptr_t)m[i].fnPtr;
+    if (strcmp(m[i].name, nativeSpecializeAppProcess_methods[0].name) == 0) art_slot[1] = (uintptr_t)m[i].fnPtr;
+  }
+
+  return 0;
+}
+
+static int jni_unstashed_case(enum unstashed_kind kind) {
+  struct rlimit stack;
+  if (getrlimit(RLIMIT_STACK, &stack) == -1) return 2;
+  stack.rlim_cur = RLIM_INFINITY;
+  if (kind != UNSTASHED_UNTRACKED && (stack.rlim_max != RLIM_INFINITY || setrlimit(RLIMIT_STACK, &stack) == -1)) {
+    printf("fixture: the stack limit cannot be made unlimited\n");
+
+    return 2;
+  }
+
+  long page = sysconf(_SC_PAGESIZE);
+  const uintptr_t orig = 0x1234, orig2 = 0x2345, module_hook = 0x5678;
+  art_slot = mmap(NULL, (size_t)page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (art_slot == MAP_FAILED) return 2;
+  art_slot[0] = orig;
+  art_slot[1] = orig2;
+
+  struct JNINativeInterface table = {
+    .FindClass = f_FindClass, .GetMethodID = ju_GetMethodID, .GetStaticMethodID = f_GetStaticMethodID,
+    .ToReflectedMethod = f_ToReflectedMethod, .CallIntMethod = f_CallIntMethod, .ExceptionCheck = f_ExceptionCheck,
+    .ExceptionClear = f_ExceptionClear, .DeleteLocalRef = f_DeleteLocalRef, .GetLongField = ju_GetLongField,
+    .RegisterNatives = ju_RegisterNatives
+  };
+  JNIEnv env_table = &table;
+  JNIEnv *env = &env_table;
+  can_hook_jni = true;
+  MODIFIER_NATIVE = 0x100;
+  art_method_field = (jfieldID)1;
+  data_offset = 0;
+  answer_second = kind == UNSTASHED_LATER_STASHED;
+
+  if (kind == UNSTASHED_MODULE) {
+    /* a module hooking the method through the API (hook_jni_native_methods) */
+    JNINativeMethod m = { nativeForkAndSpecialize_methods[0].name, nativeForkAndSpecialize_methods[0].signature, (void *)module_hook };
+    hook_jni_methods(env, "com/android/internal/os/Zygote", &m, 1);
+    if (art_slot[0] != module_hook || m.fnPtr != (void *)orig) {
+      printf("module hook not placed: slot %#lx, backup %p\n", (unsigned long)art_slot[0], m.fnPtr);
+
+      return 1;
+    }
+  } else {
+    fail_realloc = kind == UNSTASHED_UNTRACKED;
+    do_hook_zygote(env);
+    fail_realloc = false;
+    if (art_slot[0] == orig || nativeForkAndSpecialize_orig != (void *)orig) {
+      printf("nativeForkAndSpecialize not hooked: slot %#lx, backup %p\n", (unsigned long)art_slot[0], nativeForkAndSpecialize_orig);
+
+      return 1;
+    }
+  }
+  /* only the later stashed case stashes the page (on the second method) */
+  if (jni_hook_list_count != (kind == UNSTASHED_LATER_STASHED ? 1u : 0u)) {
+    printf("fixture: %zu pages stashed\n", jni_hook_list_count);
+
+    return 2;
+  }
+
+  struct zygisk_context ctx;
+  memset(&ctx, 0, sizeof(ctx));
+  ctx.env = env;
+  ctx.pid = 0;
+  enable_unloader = false;
+  rz_cleanup(&ctx);
+  if (!enable_unloader) {
+    printf("rz_cleanup did not run to its end\n");
+
+    return 2;
+  }
+
+  switch (kind) {
+    case UNSTASHED_ZYGOTE: if (art_slot[0] == orig && should_unmap_zygisk) return 0; break;
+    case UNSTASHED_MODULE: if (art_slot[0] == module_hook && should_unmap_zygisk) return 0; break;
+    /* the hook stays, so libzygisk.so must stay mapped */
+    case UNSTASHED_UNTRACKED: if (art_slot[0] != orig && !should_unmap_zygisk) return 0; break;
+    case UNSTASHED_LATER_STASHED: if (art_slot[0] == orig && art_slot[1] == orig2 && should_unmap_zygisk) return 0; break;
+  }
+
+  printf("after cleanup: slots %#lx %#lx (original %#lx %#lx), unmap libzygisk.so %d\n", (unsigned long)art_slot[0], (unsigned long)art_slot[1],
+         (unsigned long)orig, (unsigned long)orig2, (int)should_unmap_zygisk);
+
+  return 1;
+}
+
 /* ---- PLT hook registration (R15 :668, :685) ---- */
 static int (*reenter)(void) = NULL;
 
@@ -1222,6 +1354,10 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "specialize_in_place") == 0) return test_specialize_in_place();
   if (strcmp(argv[1], "jni_table_full") == 0) return test_jni_table_full();
   if (strcmp(argv[1], "jni_hook_page_restored") == 0) return test_jni_hook_page_restored();
+  if (strcmp(argv[1], "jni_unstashed_zygote_restored") == 0) return jni_unstashed_case(UNSTASHED_ZYGOTE);
+  if (strcmp(argv[1], "jni_unstashed_later_stashed_restored") == 0) return jni_unstashed_case(UNSTASHED_LATER_STASHED);
+  if (strcmp(argv[1], "jni_unstashed_module_kept") == 0) return jni_unstashed_case(UNSTASHED_MODULE);
+  if (strcmp(argv[1], "jni_unstashed_untracked_mapped") == 0) return jni_unstashed_case(UNSTASHED_UNTRACKED);
   if (strcmp(argv[1], "jni_missing_class_keeps_names") == 0) return test_jni_missing_class_keeps_names();
   if (strcmp(argv[1], "register_table_race") == 0) return table_race(false);
   if (strcmp(argv[1], "exclude_table_race") == 0) return table_race(true);
