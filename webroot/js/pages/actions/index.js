@@ -18,7 +18,7 @@ async function _getMonitorState() {
 
   try {
     const ReZygiskState = JSON.parse(stateCmd.stdout)
-    return ReZygiskState.monitor.state
+    return ReZygiskState.monitor
   } catch {
     return null;
   }
@@ -26,12 +26,16 @@ async function _getMonitorState() {
 
 async function _updateDynamicElement() {
   const monitor_status = document.getElementById('monitor_status')
+  const monitor_reason = document.getElementById('monitor_reason')
   const strings = await getStrings(whichCurrentPage())
-  const monitorState = await _getMonitorState()
+  const monitor = await _getMonitorState()
 
-  if (monitorState == null) return;
+  if (monitor == null) return;
 
-  switch (monitorState) {
+  /* INFO: Why the monitor stopped ("Zygote crashed", ...), as the monitor wrote it */
+  monitor_reason.innerHTML = typeof monitor.reason === 'string' ? utils.escapeHtml(monitor.reason) : ''
+
+  switch (monitor.state) {
     case '0': monitor_status.innerHTML = strings.monitor.status.tracing; break;
     case '1': monitor_status.innerHTML = strings.monitor.status.stopping; break;
     case '2': monitor_status.innerHTML = strings.monitor.status.stopped; break;
@@ -57,22 +61,27 @@ export async function load() {
   const monitor_stop = document.getElementById('monitor_stop_button')
   const monitor_pause = document.getElementById('monitor_pause_button')
   const monitor_status = document.getElementById('monitor_status')
+  const monitor_reason = document.getElementById('monitor_reason')
   const strings = await getStrings(whichCurrentPage())
 
+  /* INFO: A tap changes the state: the reason read before it no longer applies */
   utils.addListener(monitor_start, 'click', () => {
     if (![ strings.monitor.status.tracing, strings.monitor.status.stopping, strings.monitor.status.stopped ].includes(monitor_status.innerHTML)) return;
     monitor_status.innerHTML = strings.monitor.status.tracing
+    monitor_reason.innerHTML = ''
     monitorCtl('start')
   })
 
   utils.addListener(monitor_stop, 'click', () => {
     monitor_status.innerHTML = strings.monitor.status.exiting
+    monitor_reason.innerHTML = ''
     monitorCtl('exit')
   })
 
   utils.addListener(monitor_pause, 'click', () => {
     if (![ strings.monitor.status.tracing, strings.monitor.status.stopping, strings.monitor.status.stopped ].includes(monitor_status.innerHTML)) return;
     monitor_status.innerHTML = strings.monitor.status.stopped
+    monitor_reason.innerHTML = ''
     monitorCtl('stop')
   })
 

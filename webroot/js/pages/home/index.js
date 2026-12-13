@@ -2,6 +2,7 @@ import { exec, toast } from '../../kernelsu.js'
 
 import { whichCurrentPage } from '../navbar.js'
 import { getStrings } from '../pageLoader.js'
+import utils from '../utils.js'
 
 let rzState = {
   actuallyWorking: 0,
@@ -82,6 +83,13 @@ async function _updateDynamicElement(firstRun, ReZygiskState, strings) {
     document.getElementById('zygote64_status'),
     document.getElementById('zygote32_status')
   ]
+
+  /* INFO: Why a ReZygiskd is not running, as the monitor wrote it (one line per daemon) */
+  const rezygiskd = ReZygiskState && ReZygiskState.rezygiskd ? ReZygiskState.rezygiskd : {}
+  document.getElementById('rezygiskd_reason').innerHTML = [ '64', '32' ]
+    .filter((bit) => rezygiskd[bit] && rezygiskd[bit].state !== 1 && typeof rezygiskd[bit].reason === 'string')
+    .map((bit) => `ReZygiskd ${bit}-bit: ${utils.escapeHtml(rezygiskd[bit].reason)}`)
+    .join('<br>')
 
   /* INFO: Just ensure that they won't appear unless there's info */
   zygote_divs.forEach((zygote_div) => {

@@ -239,6 +239,69 @@ switch (testCase) {
     if (got !== want) fail(`zygote64 status: ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`)
     break
   }
+  case 'daemon_reason_shown': {
+    // why a ReZygiskd is not running (state.json rezygiskd.<bit>.reason) is shown on Home as
+    // text; a running daemon and a daemon without a reason add nothing
+    globalThis.loading_screen = { style: {} }
+    const home = await import(pathToFileURL(join(web, 'js', 'pages', 'home', 'index.js')))
+    stateJson = JSON.stringify({
+      root: 'Magisk', monitor: { state: '0' },
+      rezygiskd: { 64: { state: 0, reason: 'exited: <img src=x onerror=alert(1)> & "quoted"', modules: [] }, 32: { state: 1, reason: 'old', modules: [] } },
+      zygote: { 64: 0, 32: 1 }
+    })
+    rejections.length = 0
+    await home.loadOnceView()
+    await settle()
+    if (rejections.length) fail(`page update failed: ${rejections[0]}`)
+    const want = 'ReZygiskd 64-bit: exited: &lt;img src=x onerror=alert(1)&gt; &amp; &quot;quoted&quot;'
+    const got = elements.rezygiskd_reason ? elements.rezygiskd_reason.innerHTML : ''
+    if (got !== want) fail(`daemon reason: ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`)
+
+    // the daemon runs again: the reason is gone on the next update
+    stateJson = JSON.stringify({ root: 'Magisk', monitor: { state: '0' }, rezygiskd: { 64: { state: 1, modules: [] } }, zygote: { 64: 1 } })
+    await home.onceViewAfterUpdate()
+    await settle()
+    if (elements.rezygiskd_reason.innerHTML !== '') fail(`daemon reason after the daemon runs again: ${JSON.stringify(elements.rezygiskd_reason.innerHTML)}`)
+    // the page has the element (the stand-in document makes up any id)
+    if (!readFileSync(join(root, 'webroot', 'js', 'pages', 'home', 'index.html'), 'utf8').includes('id="rezygiskd_reason"')) fail('home/index.html has no rezygiskd_reason element')
+    break
+  }
+  case 'monitor_reason_shown': {
+    // why the monitor stopped (state.json monitor.reason) is shown under its status as text;
+    // a button tap changes the state, so it empties the reason read before
+    // (the Home page pageLoader opens at start settles first: it reads its own strings)
+    await settle()
+    currentPage = 'actions'
+    const actions = await import(pathToFileURL(join(web, 'js', 'pages', 'actions', 'index.js')))
+    stateJson = JSON.stringify({ root: 'Magisk', monitor: { state: '2', reason: 'Zygote crashed <b>' } })
+    rejections.length = 0
+    await actions.loadOnceView()
+    await settle()
+    if (rejections.length) fail(`page update failed: ${rejections[0]}`)
+    const strings = JSON.parse(readFileSync(join(web, 'lang', 'en_US.json'), 'utf8')).pages.actions
+    const status = elements.monitor_status ? elements.monitor_status.innerHTML : ''
+    if (status !== strings.monitor.status.stopped) fail(`monitor status: ${JSON.stringify(status)}`)
+    const got = elements.monitor_reason ? elements.monitor_reason.innerHTML : ''
+    if (got !== 'Zygote crashed &lt;b&gt;') fail(`monitor reason: ${JSON.stringify(got)}, expected ${JSON.stringify('Zygote crashed &lt;b&gt;')}`)
+
+    await actions.load()
+    for (const button of ['monitor_start_button', 'monitor_pause_button', 'monitor_stop_button']) {
+      elements.monitor_status.innerHTML = strings.monitor.status.stopped
+      elements.monitor_reason.innerHTML = 'Zygote crashed &lt;b&gt;'
+      for (const fn of (elementHandlers[button] || {}).click || []) fn()
+      if (elements.monitor_reason.innerHTML !== '') fail(`monitor reason after a ${button} tap: ${JSON.stringify(elements.monitor_reason.innerHTML)}`)
+    }
+
+    // tracing, no reason written: nothing shown
+    stateJson = JSON.stringify({ root: 'Magisk', monitor: { state: '0' } })
+    elements.monitor_reason.innerHTML = 'stale'
+    await actions.onceViewAfterUpdate()
+    await settle()
+    if (elements.monitor_reason.innerHTML !== '') fail(`monitor reason while tracing: ${JSON.stringify(elements.monitor_reason.innerHTML)}`)
+    // the page has the element (the stand-in document makes up any id)
+    if (!readFileSync(join(root, 'webroot', 'js', 'pages', 'actions', 'index.html'), 'utf8').includes('id="monitor_reason"')) fail('actions/index.html has no monitor_reason element')
+    break
+  }
   case 'monitor_ctl_binary': {
     // the monitor buttons reach whichever zygisk-ptrace is installed
     currentPage = 'actions'
