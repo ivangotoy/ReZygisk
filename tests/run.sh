@@ -782,6 +782,7 @@ c_test ptracer_trace seize_wait_times_out "zygisk-ptrace trace_zygote: a timed-o
 c_test ptracer_trace group_stop_wait_times_out "zygisk-ptrace trace_zygote: a timed-out wait after injection fails"
 c_test ptracer_trace sigcont_wait_times_out "zygisk-ptrace trace_zygote: a timed-out wait for SIGCONT fails instead of claiming a detach"
 c_test ptracer_trace final_wait_times_out "zygisk-ptrace trace_zygote: a timed-out last wait fails instead of claiming a detach"
+c_test ptracer_trace eventmsg_reaches_entry "zygisk-ptrace trace_zygote: the injector entry is told whether zygote holds a stale ptrace message"
 
 c_build remote_csoloader "$R/tests/c/remote_csoloader_test.c" "$R/loader/src/common/socket_utils.c"
 c_test remote_csoloader short_phdr_read "remote_csoloader: program headers cut by the end of the file are refused"

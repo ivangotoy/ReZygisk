@@ -34,7 +34,19 @@ static long t_ptrace(int request, ...);
 static int last_status = 0;
 #define TIMED_OUT (255 << 8)
 
+/* the message PTRACE_GETEVENTMSG reports (a stale one makes seccomp-visible noise in the app) */
+static unsigned long eventmsg = 0;
+
 static long t_ptrace(int request, ...) {
+  if (request == PTRACE_GETEVENTMSG && last_status != TIMED_OUT) {
+    va_list ap;
+    va_start(ap, request);
+    (void)va_arg(ap, int);
+    (void)va_arg(ap, void *);
+    unsigned long *data = va_arg(ap, unsigned long *);
+    va_end(ap);
+    *data = eventmsg;
+  }
   if (last_status == TIMED_OUT) {
     errno = ESRCH;
 
@@ -75,8 +87,11 @@ bool remote_csoloader_load_and_resolve_entry(int pid, struct user_regs_struct *r
 
   return true;
 }
+/* the 4th argument the injector entry (0x5000 below) was called with; -1: none */
+static long entry_arg3 = -1;
 uintptr_t remote_call(int pid, struct user_regs_struct *regs, uintptr_t func_addr, uintptr_t return_addr, long *args, size_t args_size) {
-  (void)pid; (void)func_addr; (void)args; (void)args_size;
+  (void)pid;
+  if (func_addr == 0x5000) entry_arg3 = args_size >= 4 ? args[3] : -1;
   regs->REG_IP = (long)return_addr;
 
   return 0;
@@ -115,11 +130,33 @@ static int timed_out_at(int pos, int want_later_waits) {
   return 1;
 }
 
+/* the injector entry is told whether zygote holds a ptrace message (1) or not (0), so it
+   clears a stale one and installs no seccomp filter needlessly */
+static int test_eventmsg_reaches_entry(void) {
+  const struct { unsigned long msg; long want; } cases[] = { { 0, 0 }, { 7, 1 } };
+  int bad = 0;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    eventmsg = cases[i].msg;
+    entry_arg3 = -1;
+    detached = 0;
+    script_pos = 0;
+    last_status = 0;
+    if (run(PLAIN_STOP(SIGCONT), true) != 0) return 1;
+    if (entry_arg3 == cases[i].want) continue;
+
+    printf("ptrace message %lu: entry 4th argument %ld, expected %ld (-1: not passed)\n", cases[i].msg, entry_arg3, cases[i].want);
+    bad = 1;
+  }
+
+  return bad;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
   setvbuf(stdout, NULL, _IONBF, 0);
 
+  if (strcmp(argv[1], "eventmsg_reaches_entry") == 0) return test_eventmsg_reaches_entry();
   if (strcmp(argv[1], "sigcont_detaches") == 0) return run(PLAIN_STOP(SIGCONT), true);
   if (strcmp(argv[1], "unexpected_stop_detaches") == 0) return run(PLAIN_STOP(SIGSEGV), true);
   if (strcmp(argv[1], "seize_wait_times_out") == 0) return timed_out_at(0, 0);
