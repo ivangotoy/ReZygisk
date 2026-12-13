@@ -6,6 +6,11 @@
 #   module-ci.sh release <workdir>  forge token: version + updateJson into the zip,
 #                                   draft -> upload -> download back and verify ->
 #                                   publish -> commit update.json
+# The release body holds the run, source commit, "versionCode N", "sha256 <hash>  <zip>" and
+# "updateJson <url>" lines, then "Changes since <previous tag>:" and a fenced block of "- <subject>"
+# lines: the first-parent subjects of main since the previous published release (CI's own
+# update.json commits left out, at most CHANGES_MAX). Without an earlier release on this history,
+# or when the list cannot be read, one "Changes: not listed (<why>)" line instead.
 # The release step runs this script and the config as fetched from the dispatched
 # commit, never the copies in the build workspace. A failure before publish
 # deletes the draft once the forge confirms it is still one (a lost reply to the
@@ -300,11 +305,58 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The changes since the previous published release (the one with the highest "versionCode N"
+# line), up to the released commit. Display only: anything unreadable gives a "not listed" line,
+# never a failed release. Every listed line starts with "- " (so none is a "versionCode N" line)
+# inside a fenced block (so no subject renders as a mention or an issue link).
+CHANGES_MAX=50
+change_list() {
+    local page=1 list n vc tag prev_vc=0 prev_tag="" prev_sha subjects
+    local unread="Changes: not listed (the release list could not be read)"
+    while :; do
+        [ "$page" -le 100 ] || { echo "$unread"; return 0; }
+        list="$(api GET "/releases?limit=50&page=$page")" || { echo "$unread"; return 0; }
+        read -r n vc tag < <(printf '%s' "$list" | python3 -I -c 'import json,re,sys
+d=json.load(sys.stdin)
+if type(d) is not list: sys.exit("not a list")
+best, tag = 0, "-"
+for r in d:
+    if r["draft"] is not False or not re.fullmatch(r"[A-Za-z0-9._-]+", str(r.get("tag_name") or "")): continue
+    for line in (r.get("body") or "").splitlines():
+        m=re.fullmatch(r"versionCode ([0-9]+)", line.strip())
+        if m and int(m.group(1)) > best: best, tag = int(m.group(1)), r["tag_name"]
+print(len(d), best, tag)' || echo fail) || true
+        case "${n:-fail}:${vc:-x}" in fail:*|*:*[!0-9]*|*:) echo "$unread"; return 0 ;; esac
+        [ "$n" -gt 0 ] || break
+        if [ "$vc" -gt "$prev_vc" ]; then prev_vc="$vc" prev_tag="$tag"; fi
+        page=$((page + 1))
+    done
+    if [ -z "$prev_tag" ] || ! prev_sha="$(git rev-parse --verify --quiet "refs/tags/$prev_tag^{commit}")" \
+        || ! git merge-base --is-ancestor "$prev_sha" "$SRC_SHA"; then
+        echo "Changes: not listed (no earlier release on this history)"; return 0
+    fi
+    subjects="$(git log --first-parent --format=%s "$prev_sha..$SRC_SHA")" \
+        || { echo "Changes: not listed (the history could not be read)"; return 0; }
+    printf '%s\n' "$subjects" | python3 -I -c 'import re,sys
+tag, cap = sys.argv[1], int(sys.argv[2])
+ci = re.compile(r"update\.json: .* \(versionCode [0-9]+\)")
+subs = ["".join(c for c in s if c.isprintable()) for s in sys.stdin.read().splitlines()]
+subs = [s for s in subs if s.strip() and not ci.fullmatch(s)]
+if not subs:
+    print(f"Changes since {tag}: none")
+else:
+    print(f"Changes since {tag}:")
+    print("```")
+    for s in subs[:cap]: print("- " + s)
+    if len(subs) > cap: print(f"- ... and {len(subs) - cap} more")
+    print("```")' "$prev_tag" "$CHANGES_MAX" || echo "Changes: not listed (the history could not be read)"
+}
+
 # draft release, upload, download back, verify
 [ "$(http_code "/releases/tags/$TAG")" = 404 ] || die "release $TAG exists (or the check failed)"
 [ "$(http_code "/tags/$TAG")" = 404 ] || die "tag $TAG exists (or the check failed)"
-BODY="$(printf 'Built by module-release #%s from %s (%s).\nversionCode %s\nsha256 %s  %s\nupdateJson %s' \
-    "$RUN_NUMBER" "${SRC_SHA:0:12}" "${DESC:-fork main}" "$VC" "$ZIP_SHA" "$ZIP_NAME" "$UPDATE_URL")"
+BODY="$(printf 'Built by module-release #%s from %s (%s).\nversionCode %s\nsha256 %s  %s\nupdateJson %s\n\n%s' \
+    "$RUN_NUMBER" "${SRC_SHA:0:12}" "${DESC:-fork main}" "$VC" "$ZIP_SHA" "$ZIP_NAME" "$UPDATE_URL" "$(change_list)")"
 REQ="$(python3 -I -c 'import json,sys;print(json.dumps({"tag_name":sys.argv[1],"target_commitish":"main","name":sys.argv[2],"body":sys.argv[3],"draft":True}))' "$TAG" "$ZIP_PREFIX $VERSION" "$BODY")"
 DRAFT_REQUESTED=1
 RELEASE_ID="$(api POST /releases -H 'Content-Type: application/json' -d "$REQ" | jget id)"

@@ -1295,6 +1295,97 @@ else
     skip "release versionCode" "bash/python3/git missing"
 fi
 
+# --- release changes (module-ci.sh release): the release body lists the first-parent subjects of
+# main since the previous published release, CI's own update.json commits left out, as "- " lines
+# in a fenced block; anything unreadable gives a "not listed" line, never a failed release. Real:
+# log/die/api, CHANGES_MAX and change_list(), and the statements from BODY= to the draft REQ=, cut
+# from .forgejo/module-ci.sh; stubbed: curl (a fake forge serving release list pages), the release
+# clone (a clone -b main, with its tags, of a local repository).
+if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
+    CW="$W"/release-changes; mkdir -p "$CW/bin"
+    {
+        echo 'set -euo pipefail'
+        echo 'API=https://forge.invalid/api/v1/repos/example/mod RUN_NUMBER=7 DESC="fork main" VC=900 ZIP_SHA=0123abcd'
+        echo 'ZIP_NAME=mod-v9.zip UPDATE_URL=https://forge.invalid/example/mod/raw/branch/main/.forgejo/update.json'
+        echo 'TAG=v9 ZIP_PREFIX=mod VERSION=v9'
+        echo 'AUTH_DIR=$(mktemp -d) AUTH_H=$AUTH_DIR/header; : > "$AUTH_H"'
+        sed -n '/^log() {/p; /^die() {/p; /^api() {/,/^}/p' "$R/.forgejo/module-ci.sh"
+        sed -n '/^CHANGES_MAX=/p; /^change_list() {/,/^}/p' "$R/.forgejo/module-ci.sh"
+        echo '[ -z "${CAP:-}" ] || CHANGES_MAX=$CAP'
+        echo 'SRC_SHA=$(git rev-parse HEAD)'
+        sed -n '/^BODY=/,/^REQ=/p' "$R/.forgejo/module-ci.sh"
+        echo 'printf "%s" "$BODY" > "$BODY_OUT"; printf "%s" "$REQ" > "$BODY_OUT.req"'
+    } > "$CW/changes.sh"
+    # fake forge: GET .../releases?limit=50&page=N answers forge/page-N.json, [] past the last page;
+    # LIST=fail: every request fails
+    cat > "$CW/bin/curl" <<EOF
+#!/bin/sh
+for a in "\$@"; do u=\$a; done
+[ "\$LIST" = fail ] && exit 22
+case "\$u" in
+  */releases\?limit=50\&page=*) p=\${u##*page=}; if [ -f "$CW/forge/page-\$p.json" ]; then cat "$CW/forge/page-\$p.json"; else echo '[]'; fi ;;
+  *) exit 22 ;;
+esac
+EOF
+    chmod 755 "$CW/bin/curl"
+    cg() { git -C "$CW/origin" -c user.name=t -c user.email=t@example.invalid "$@"; }
+    # origin: v-prev released at "first"; then CI's update.json commit, a subject made of markup and
+    # shell, a merged side branch and a subject shaped like the versionCode line
+    hostile='fix: ```end``` $(touch "'"$CW"'/pwned") `touch "'"$CW"'/pwned"` "q" '"'s'"' back\slash @someone #12'
+    rm -rf "$CW/origin"; mkdir -p "$CW/origin"
+    if (git -C "$CW/origin" init -q -b main && : > "$CW/origin/f" && cg add f && cg commit -qm first && cg tag v-prev \
+        && cg commit -q --allow-empty -m 'update.json: v-prev (versionCode 800)' \
+        && cg commit -q --allow-empty -m "$hostile" \
+        && cg checkout -q -b side && cg commit -q --allow-empty -m 'inside the side branch' && cg checkout -q main \
+        && cg merge -q --no-ff -m 'Merge side' side && cg commit -q --allow-empty -m 'versionCode 9999' \
+        ) > /dev/null 2>&1; then
+        # changes_case <name> <page-1.json> <want body tail> [tag the clone is reset to]
+        changes_case() {
+            rm -rf "$CW/repo" "$CW/forge" "$CW/pwned"; mkdir -p "$CW/forge"
+            printf '%s\n' "$2" > "$CW/forge/page-1.json"
+            if ! git clone -q -b main "$CW/origin" "$CW/repo" > /dev/null 2>&1; then bad "release changes: $1" "fixture: clone failed, not run"; return; fi
+            [ -z "${4:-}" ] || git -C "$CW/repo" reset -q --hard "$4"
+            if ! (cd "$CW/repo" && env PATH="$CW/bin:$PATH" TMPDIR="$CW" BODY_OUT="$CW/body" ${LIST:+LIST=$LIST} ${CAP:+CAP=$CAP} bash "$CW/changes.sh") 2>"$CW/err"; then
+                bad "release changes: $1" "the release stopped: $(tail -n 3 "$CW/err")"; return
+            fi
+            # the body starts with the 4 lines it always had, its only versionCode line is VC's, and the
+            # JSON sent to the forge carries the body as it is
+            got=$(python3 -I - "$CW/body" "$CW/body.req" "$3" "$CW/pwned" <<'PY'
+import json, os, re, sys
+body = open(sys.argv[1]).read()
+head = ["versionCode 900", "sha256 0123abcd  mod-v9.zip", "updateJson https://forge.invalid/example/mod/raw/branch/main/.forgejo/update.json", ""]
+lines = body.split("\n")
+vcs = [m.group(1) for l in lines for m in [re.fullmatch(r"versionCode ([0-9]+)", l.strip())] if m]
+problems = []
+if not re.fullmatch(r"Built by module-release #7 from [0-9a-f]{12} \(fork main\)\.", lines[0]) or lines[1:5] != head: problems.append("head lines: %r" % lines[:5])
+if vcs != ["900"]: problems.append("versionCode lines: %r" % vcs)
+if json.loads(open(sys.argv[2]).read())["body"] != body: problems.append("REQ body differs from BODY")
+if os.path.exists(sys.argv[4]): problems.append("a subject ran as shell code")
+want = sys.argv[3].replace("\\n", "\n")
+if "\n".join(lines[5:]) != want: problems.append("changes:\n%s\nexpected:\n%s" % ("\n".join(lines[5:]), want))
+print("\n".join(problems))
+PY
+)
+            if [ -z "$got" ]; then ok "release changes: $1"; else bad "release changes: $1" "$got"; fi
+        }
+        crel() { printf '{"tag_name": "%s", "draft": %s, "body": "Built by module-release #1.\\nversionCode %s\\nsha256 x"}' "$1" "$2" "$3"; }
+        pages="[$(crel v-old false 700), $(crel v-prev false 800), $(crel v-draft true 950)]"
+        hostile_line=$(printf '%s' "$hostile")
+        changes_case "the subjects since the previous release, newest first, CI's update.json commits and side branch commits left out" "$pages" \
+            "Changes since v-prev:\\n\`\`\`\\n- versionCode 9999\\n- Merge side\\n- $hostile_line\\n\`\`\`"
+        CAP=2; changes_case "a list longer than CHANGES_MAX ends with the count left out" "$pages" \
+            "Changes since v-prev:\\n\`\`\`\\n- versionCode 9999\\n- Merge side\\n- ... and 1 more\\n\`\`\`"; CAP=
+        changes_case "nothing since the previous release" "$pages" "Changes since v-prev: none" v-prev
+        changes_case "no earlier published release: not listed" "[$(crel v-draft true 950)]" "Changes: not listed (no earlier release on this history)"
+        changes_case "previous release tag not in this history: not listed" "[$(crel v-gone false 800)]" "Changes: not listed (no earlier release on this history)"
+        LIST=fail; changes_case "unreadable release list: not listed, the release goes on" "$pages" "Changes: not listed (the release list could not be read)"; LIST=
+    else
+        bad "release changes: fixture repository could not be built, not run"
+    fi
+else
+    skip "release changes" "bash/python3/git missing"
+fi
+
 # --- release input (module-ci.sh release): the release is of the dispatched commit itself. A src
 # file and a merge.bundle the build user left in .ci-out are not read: nothing is fetched, merged or
 # pushed. Real: log/die and the statements from the build-results check to the zip copy, cut from
