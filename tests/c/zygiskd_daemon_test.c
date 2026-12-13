@@ -288,7 +288,7 @@ static int test_survives_empty_client(void) {
   if (dir == NULL) return 2;
   mkdir(dir, 0700);
   /* relative path: $TEST_DIR can exceed sun_path */
-  if (chdir(dir) == -1) return -1;
+  if (chdir(dir) == -1) return 2;
   snprintf(sock_path, sizeof(sock_path), "cp.sock");
   unlink(sock_path);
 

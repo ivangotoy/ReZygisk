@@ -165,6 +165,7 @@ static int test_companion_fd_untimed(void) {
   alarm(5);
 
   pid_t peer = start_peer(PEER_COMPANION);
+  if (peer <= 0) { printf("stand-in zygiskd did not start\n"); return 2; }
   int fd = rezygiskd_connect_companion(0);
   if (fd == -1) { stop_peer(peer); return 1; }
 
