@@ -808,6 +808,9 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook jni_unstashed_later_stashed_restored "loader: a hooked JNI method whose page a later method stashed with the hook in it gets its original entry back at cleanup"
   c_test hook jni_unstashed_module_kept "loader: a module's JNI hook on an ArtMethod page that could not be stashed stays after cleanup"
   c_test hook jni_unstashed_untracked_mapped "loader: a hooked JNI method on an unstashed page that could not be recorded keeps libzygisk.so mapped"
+  c_test hook art_page_stashed_once "loader: an ArtMethod page holding two hooked methods is stashed once, and cleanup maps the clean shared page back"
+  c_test hook art_page_foreign_word_kept "loader: a word another writer changed on a stashed ArtMethod page is still there after cleanup"
+  c_test hook art_page_synced_before_fork "loader: our fork syncs a stashed ArtMethod page into its backup first, so the child inherits other writers' words"
   c_test hook jni_missing_class_keeps_names "loader: hooking the JNI methods of a missing class reports each as not hooked and keeps its name and signature"
   c_test hook register_table_race "loader: plt hook registration cannot overflow its table between check and lock"
   c_test hook exclude_table_race "loader: plt hook exclusion cannot overflow its table between check and lock"
@@ -824,7 +827,7 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook no_reopen_hook_keeps_zygisk "loader: with neither ReopenOrDetach nor ReopenFile hooked the child unloader removes the other hooks and keeps libzygisk.so mapped"
   c_test hook unmap_leaves_no_hook "loader: when the child unloader unmaps libzygisk.so no hook into it is left, with both ReopenOrDetach and ReopenFile present or only ReopenFile"
 else
-  CC_SKIPPED=$((CC_SKIPPED + 30))
+  CC_SKIPPED=$((CC_SKIPPED + 33))
   skip "loader: modules that fail to load are removed from zygiskd by their current index" "submodules not checked out (git submodule update --init)"
   skip "loader: after a removal zygiskd refused, a module asks for its own companion and module dir, not another module's" "submodules not checked out (git submodule update --init)"
   skip "loader: a module that never registers has no specialize hooks called (no stale table memory)" "submodules not checked out (git submodule update --init)"
@@ -840,6 +843,9 @@ else
   skip "loader: a hooked JNI method whose page a later method stashed with the hook in it gets its original entry back at cleanup" "submodules not checked out (git submodule update --init)"
   skip "loader: a module's JNI hook on an ArtMethod page that could not be stashed stays after cleanup" "submodules not checked out (git submodule update --init)"
   skip "loader: a hooked JNI method on an unstashed page that could not be recorded keeps libzygisk.so mapped" "submodules not checked out (git submodule update --init)"
+  skip "loader: an ArtMethod page holding two hooked methods is stashed once, and cleanup maps the clean shared page back" "submodules not checked out (git submodule update --init)"
+  skip "loader: a word another writer changed on a stashed ArtMethod page is still there after cleanup" "submodules not checked out (git submodule update --init)"
+  skip "loader: our fork syncs a stashed ArtMethod page into its backup first, so the child inherits other writers' words" "submodules not checked out (git submodule update --init)"
   skip "loader: hooking the JNI methods of a missing class reports each as not hooked and keeps its name and signature" "submodules not checked out (git submodule update --init)"
   skip "loader: plt hook registration cannot overflow its table between check and lock" "submodules not checked out (git submodule update --init)"
   skip "loader: plt hook exclusion cannot overflow its table between check and lock" "submodules not checked out (git submodule update --init)"

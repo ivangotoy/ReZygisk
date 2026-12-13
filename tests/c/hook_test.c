@@ -943,6 +943,100 @@ static int jni_unstashed_case(enum unstashed_kind kind) {
   return 1;
 }
 
+/* ---- ART page sync: one stash per page, other writers' words, the fork ----
+   Both methods (art_slot[0], art_slot[1]) sit in one memfd page, like ART's methods in a
+   file mapping, and both are stashed (finite stack limit). TWO: the page is stashed once,
+   so cleanup maps the clean shared page back (stashing it again would put the copy that
+   holds the first hook back last). FOREIGN: a word another writer (ART) changed on the
+   stashed page is still there after cleanup. FORK: our fork in rz_fork_pre first syncs that
+   word into the backup, so a child or USAP inherits it. */
+enum sync_kind { SYNC_TWO, SYNC_FOREIGN, SYNC_FORK };
+static uintptr_t fork_saw = 0;
+
+static int t_fork_reads_backup(void) {
+  fork_saw = jni_hook_list_count ? ((uintptr_t *)jni_hook_list[0].backup)[5] : 0;
+
+  return 12345;
+}
+
+static int art_sync_case(enum sync_kind kind) {
+  struct rlimit stack;
+  if (getrlimit(RLIMIT_STACK, &stack) == -1) return 2;
+  if (stack.rlim_cur == RLIM_INFINITY) {
+    stack.rlim_cur = stack.rlim_max == RLIM_INFINITY || stack.rlim_max > 8 << 20 ? 8 << 20 : stack.rlim_max;
+    if (setrlimit(RLIMIT_STACK, &stack) == -1) return 2;
+  }
+
+  long page = sysconf(_SC_PAGESIZE);
+  const uintptr_t origs[2] = { 0x1234, 0x2345 }, foreign = 0x7777;
+  int fd = memfd_create("artmethods", 0);
+  if (fd == -1 || ftruncate(fd, page) == -1 || pwrite(fd, origs, sizeof(origs), 0) != (ssize_t)sizeof(origs)) return 2;
+  art_slot = mmap(NULL, (size_t)page, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+  close(fd);
+  if (art_slot == MAP_FAILED) return 2;
+
+  struct JNINativeInterface table = {
+    .FindClass = f_FindClass, .GetMethodID = ju_GetMethodID, .GetStaticMethodID = f_GetStaticMethodID,
+    .ToReflectedMethod = f_ToReflectedMethod, .CallIntMethod = f_CallIntMethod, .ExceptionCheck = f_ExceptionCheck,
+    .ExceptionClear = f_ExceptionClear, .DeleteLocalRef = f_DeleteLocalRef, .GetLongField = ju_GetLongField,
+    .RegisterNatives = ju_RegisterNatives
+  };
+  JNIEnv env_table = &table;
+  JNIEnv *env = &env_table;
+  can_hook_jni = true;
+  MODIFIER_NATIVE = 0x100;
+  art_method_field = (jfieldID)1;
+  data_offset = 0;
+
+  answer_second = true;
+  do_hook_zygote(env);
+  answer_second = false;
+  if (art_slot[0] == origs[0] || art_slot[1] == origs[1] || jni_hook_list_count == 0) {
+    printf("fixture: slots %#lx %#lx, %zu page(s) stashed\n", (unsigned long)art_slot[0], (unsigned long)art_slot[1], jni_hook_list_count);
+
+    return 2;
+  }
+
+  if (kind != SYNC_TWO) art_slot[5] = foreign;
+
+  if (kind == SYNC_FORK) {
+    struct zygisk_context ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.env = env;
+    ctx.pid = -1;
+    g_ctx = &ctx;
+    old_fork = t_fork_reads_backup;
+    rz_fork_pre(&ctx);
+    rz_fork_post(&ctx);
+    if (ctx.pid == 12345 && fork_saw == foreign) return 0;
+
+    printf("fork: pid %d, backup word before the fork %#lx (expected %#lx)\n", ctx.pid, (unsigned long)fork_saw, (unsigned long)foreign);
+
+    return 1;
+  }
+
+  struct zygisk_context ctx;
+  memset(&ctx, 0, sizeof(ctx));
+  ctx.env = env;
+  ctx.pid = 0;
+  rz_cleanup(&ctx);
+
+  /* the slots first: reading them faults the page in */
+  uintptr_t after[2] = { art_slot[0], art_slot[1] };
+  uintptr_t word = art_slot[5];
+  uint64_t entry = pagemap_entry(art_slot);
+  if (!(entry >> 63 & 1)) return 2;
+  bool shared = entry >> 61 & 1;
+
+  if (kind == SYNC_TWO && after[0] == origs[0] && after[1] == origs[1] && shared) return 0;
+  if (kind == SYNC_FOREIGN && after[0] == origs[0] && after[1] == origs[1] && word == foreign) return 0;
+
+  printf("after cleanup: slots %#lx %#lx (original %#lx %#lx), word %#lx, page shared %d\n", (unsigned long)after[0], (unsigned long)after[1],
+         (unsigned long)origs[0], (unsigned long)origs[1], (unsigned long)word, (int)shared);
+
+  return 1;
+}
+
 /* ---- PLT hook registration (R15 :668, :685) ---- */
 static int (*reenter)(void) = NULL;
 
@@ -1358,6 +1452,9 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "jni_unstashed_later_stashed_restored") == 0) return jni_unstashed_case(UNSTASHED_LATER_STASHED);
   if (strcmp(argv[1], "jni_unstashed_module_kept") == 0) return jni_unstashed_case(UNSTASHED_MODULE);
   if (strcmp(argv[1], "jni_unstashed_untracked_mapped") == 0) return jni_unstashed_case(UNSTASHED_UNTRACKED);
+  if (strcmp(argv[1], "art_page_stashed_once") == 0) return art_sync_case(SYNC_TWO);
+  if (strcmp(argv[1], "art_page_foreign_word_kept") == 0) return art_sync_case(SYNC_FOREIGN);
+  if (strcmp(argv[1], "art_page_synced_before_fork") == 0) return art_sync_case(SYNC_FORK);
   if (strcmp(argv[1], "jni_missing_class_keeps_names") == 0) return test_jni_missing_class_keeps_names();
   if (strcmp(argv[1], "register_table_race") == 0) return table_race(false);
   if (strcmp(argv[1], "exclude_table_race") == 0) return table_race(true);
