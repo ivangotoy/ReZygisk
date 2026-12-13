@@ -34,10 +34,17 @@ static long t_ptrace(int request, ...);
 static int last_status = 0;
 #define TIMED_OUT (255 << 8)
 
-/* the message PTRACE_GETEVENTMSG reports (a stale one makes seccomp-visible noise in the app) */
+/* the message PTRACE_GETEVENTMSG reports (a stale one makes seccomp-visible noise in the app);
+   eventmsg_fails: the request fails */
 static unsigned long eventmsg = 0;
+static bool eventmsg_fails = false;
 
 static long t_ptrace(int request, ...) {
+  if (request == PTRACE_GETEVENTMSG && eventmsg_fails) {
+    errno = EIO;
+
+    return -1;
+  }
   if (request == PTRACE_GETEVENTMSG && last_status != TIMED_OUT) {
     va_list ap;
     va_start(ap, request);
@@ -151,12 +158,29 @@ static int test_eventmsg_reaches_entry(void) {
   return bad;
 }
 
+/* a ptrace message that cannot be read stops the injection: the entry is never called with a
+   guess, and zygote is left to the caller like after any failed injection */
+static int test_eventmsg_unreadable(void) {
+  eventmsg_fails = true;
+  int s[] = { EVENT_STOP(SIGSTOP), PLAIN_STOP(SIGSEGV), EVENT_STOP(SIGTRAP), PLAIN_STOP(SIGCONT), 0 };
+  memcpy(script, s, sizeof(s));
+  script_len = 5;
+
+  bool ok = trace_zygote(1234, false);
+  if (!ok && entry_arg3 == -1) return 0;
+
+  printf("trace_zygote returned %d, entry 4th argument %ld (-1: entry not called)\n", ok, entry_arg3);
+
+  return 1;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
 
   setvbuf(stdout, NULL, _IONBF, 0);
 
   if (strcmp(argv[1], "eventmsg_reaches_entry") == 0) return test_eventmsg_reaches_entry();
+  if (strcmp(argv[1], "eventmsg_unreadable") == 0) return test_eventmsg_unreadable();
   if (strcmp(argv[1], "sigcont_detaches") == 0) return run(PLAIN_STOP(SIGCONT), true);
   if (strcmp(argv[1], "unexpected_stop_detaches") == 0) return run(PLAIN_STOP(SIGSEGV), true);
   if (strcmp(argv[1], "seize_wait_times_out") == 0) return timed_out_at(0, 0);
