@@ -118,6 +118,7 @@ static int get_info_name_at_eof(size_t name_len) {
   if (srv == -1 || bind(srv, (struct sockaddr *)&addr, sizeof(addr)) == -1 || listen(srv, 1) == -1) return 2;
 
   pid_t pid = fork();
+  if (pid == -1) return 2;
   if (pid == 0) {
     alarm(5);
     int c = accept(srv, NULL, NULL);
