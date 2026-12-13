@@ -119,11 +119,21 @@ if have python3; then
   else
     skip "sign.py: a missing public key path prints the usage" "no python3 cryptography"
   fi
+  # the generator writes jni_hooks.h into its cwd: what it writes now is the committed header
+  mkdir -p "$W/gen-jni-hooks"
+  if out=$(cd "$W/gen-jni-hooks" && python3 -I "$R/loader/src/injector/gen_jni_hooks.py" 2>&1) &&
+     out=$(cmp "$W/gen-jni-hooks/jni_hooks.h" "$R/loader/src/injector/jni_hooks.h" 2>&1); then
+    ok "gen_jni_hooks.py regenerates the committed jni_hooks.h"
+  else
+    bad "gen_jni_hooks.py regenerates the committed jni_hooks.h" "$out
+$(diff "$R/loader/src/injector/jni_hooks.h" "$W/gen-jni-hooks/jni_hooks.h" 2>&1 | head -n 20)"
+  fi
 else
   skip "py_compile scripts/sign.py" "no python3"
   skip "sign.py: a missing public key path prints the usage" "no python3"
   skip "json parse" "no python3"
   skip "yaml workflows" "no python3"
+  skip "gen_jni_hooks.py regenerates the committed jni_hooks.h" "no python3"
 fi
 
 echo "== release workflow"
