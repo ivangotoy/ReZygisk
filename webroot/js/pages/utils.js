@@ -112,7 +112,7 @@ function isDivOrInsideDiv(element, id) {
   return false
 }
 
-/* INFO: Text from ReZygisk's own files (state.json) shown as text, never parsed as HTML */
+/* INFO: Text from files (state.json, other modules' module.prop) shown as text, never parsed as HTML */
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 }

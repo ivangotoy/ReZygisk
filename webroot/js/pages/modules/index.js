@@ -2,6 +2,7 @@ import { exec, toast } from '../../kernelsu.js'
 
 import { whichCurrentPage } from '../navbar.js'
 import { getStrings } from '../pageLoader.js'
+import utils from '../utils.js'
 
 async function _getReZygiskState() {
   let stateCmd = await exec('/system/bin/cat /data/adb/rezygisk/state.json')
@@ -17,11 +18,6 @@ async function _getReZygiskState() {
   } catch {
     return null;
   }
-}
-
-/* INFO: Text as HTML text: module names come from other modules' module.prop */
-function escapeHtml(text) {
-  return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 }
 
 /* INFO: Module ids as root managers accept them: anything else never reaches the shell */
@@ -89,7 +85,7 @@ async function _updateDynamicElement() {
     all_modules.forEach((module) => {
       modules_list.innerHTML +=
         `<div class="dim card" style="padding: 25px 15px; cursor: pointer;">
-          <div class="dimc" style="font-size: 1.1em;">${escapeHtml(module.name || module.id)}</div>
+          <div class="dimc" style="font-size: 1.1em;">${utils.escapeHtml(module.name || module.id)}</div>
           <div class="dimc desc" style="font-size: 0.9em; margin-top: 3px; white-space: nowrap; align-items: center; display: flex;">
             <div class="dimc arch_desc">${strings.arch}</div>
             <div class="dimc" style="margin-left: 5px;">${module.bitsUsed.join(' / ')}</div>
