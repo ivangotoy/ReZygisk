@@ -1344,20 +1344,24 @@ esac
 EOF
     chmod 755 "$CW/bin/curl"
     cg() { git -C "$CW/origin" -c user.name=t -c user.email=t@example.invalid "$@"; }
-    # origin: v-prev released at "first"; then CI's update.json commit, a subject made of markup and
-    # shell, a merged side branch and a subject shaped like the versionCode line
+    # origin: v-old and v-prev released at "first"; then CI's update.json commit, a subject made of
+    # markup and shell, one with terminal control characters, a merged side branch and a subject
+    # shaped like the versionCode line; v-draft and v-tip are tags on the tip
     hostile='fix: ```end``` $(touch "'"$CW"'/pwned") `touch "'"$CW"'/pwned"` "q" '"'s'"' back\slash @someone #12'
+    esc_subject=$(printf 'colour: \033[31mred\033[0m')
     rm -rf "$CW/origin"; mkdir -p "$CW/origin"
-    if (git -C "$CW/origin" init -q -b main && : > "$CW/origin/f" && cg add f && cg commit -qm first && cg tag v-prev \
+    if (git -C "$CW/origin" init -q -b main && : > "$CW/origin/f" && cg add f && cg commit -qm first && cg tag v-old && cg tag v-prev \
         && cg commit -q --allow-empty -m 'update.json: v-prev (versionCode 800)' \
-        && cg commit -q --allow-empty -m "$hostile" \
+        && cg commit -q --allow-empty -m "$hostile" && cg commit -q --allow-empty -m "$esc_subject" \
         && cg checkout -q -b side && cg commit -q --allow-empty -m 'inside the side branch' && cg checkout -q main \
         && cg merge -q --no-ff -m 'Merge side' side && cg commit -q --allow-empty -m 'versionCode 9999' \
+        && cg tag v-draft && cg tag v-tip \
         ) > /dev/null 2>&1; then
-        # changes_case <name> <page-1.json> <want body tail> [tag the clone is reset to]
+        # changes_case <name> <page-1.json> <want body tail> [tag the clone is reset to]; PAGE2: page-2.json
         changes_case() {
             rm -rf "$CW/repo" "$CW/forge" "$CW/pwned"; mkdir -p "$CW/forge"
             printf '%s\n' "$2" > "$CW/forge/page-1.json"
+            [ -z "${PAGE2:-}" ] || printf '%s\n' "$PAGE2" > "$CW/forge/page-2.json"
             if ! git clone -q -b main "$CW/origin" "$CW/repo" > /dev/null 2>&1; then bad "release changes: $1" "fixture: clone failed, not run"; return; fi
             [ -z "${4:-}" ] || git -C "$CW/repo" reset -q --hard "$4"
             if ! (cd "$CW/repo" && env PATH="$CW/bin:$PATH" TMPDIR="$CW" BODY_OUT="$CW/body" ${LIST:+LIST=$LIST} ${CAP:+CAP=$CAP} bash "$CW/changes.sh") 2>"$CW/err"; then
@@ -1386,13 +1390,19 @@ PY
         crel() { printf '{"tag_name": "%s", "draft": %s, "body": "Built by module-release #1.\\nversionCode %s\\nsha256 x"}' "$1" "$2" "$3"; }
         pages="[$(crel v-old false 700), $(crel v-prev false 800), $(crel v-draft true 950)]"
         hostile_line=$(printf '%s' "$hostile")
-        changes_case "the subjects since the previous release, newest first, CI's update.json commits and side branch commits left out" "$pages" \
-            "Changes since v-prev:\\n\`\`\`\\n- versionCode 9999\\n- Merge side\\n- $hostile_line\\n\`\`\`"
+        changes_case "the subjects since the previous release, newest first, control characters, CI's update.json commits and side branch commits left out" "$pages" \
+            "Changes since v-prev:\\n\`\`\`\\n- versionCode 9999\\n- Merge side\\n- colour: [31mred[0m\\n- $hostile_line\\n\`\`\`"
         CAP=2; changes_case "a list longer than CHANGES_MAX ends with the count left out" "$pages" \
-            "Changes since v-prev:\\n\`\`\`\\n- versionCode 9999\\n- Merge side\\n- ... and 1 more\\n\`\`\`"; CAP=
+            "Changes since v-prev:\\n\`\`\`\\n- versionCode 9999\\n- Merge side\\n- ... and 2 more\\n\`\`\`"; CAP=
         changes_case "nothing since the previous release" "$pages" "Changes since v-prev: none" v-prev
         changes_case "no earlier published release: not listed" "[$(crel v-draft true 950)]" "Changes: not listed (no earlier release on this history)"
         changes_case "previous release tag not in this history: not listed" "[$(crel v-gone false 800)]" "Changes: not listed (no earlier release on this history)"
+        changes_case "previous release tag on a commit after this one: not listed" "[$(crel v-tip false 850)]" "Changes: not listed (no earlier release on this history)" v-prev
+        PAGE2="[$(crel v-old false 700)]"; changes_case "a later list page with a lower versionCode keeps the pick" "[$(crel v-prev false 800)]" \
+            "Changes since v-prev:\\n\`\`\`\\n- versionCode 9999\\n- Merge side\\n- colour: [31mred[0m\\n- $hostile_line\\n\`\`\`"; PAGE2=
+        changes_case "a release whose tag_name is not a plain tag name is never picked" "[$(crel v-prev false 800), $(crel 'v-tip x' false 990)]" \
+            "Changes since v-prev:\\n\`\`\`\\n- versionCode 9999\\n- Merge side\\n- colour: [31mred[0m\\n- $hostile_line\\n\`\`\`"
+        changes_case "a release list that is not a JSON list: not listed, the release goes on" '{}' "Changes: not listed (the release list could not be read)"
         LIST=fail; changes_case "unreadable release list: not listed, the release goes on" "$pages" "Changes: not listed (the release list could not be read)"; LIST=
     else
         bad "release changes: fixture repository could not be built, not run"
