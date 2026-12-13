@@ -127,6 +127,18 @@ async function errorLog(kind, event, wantText) {
 
 const nasty = `it's "quoted" $(touch ${scratch}/pwned) \`touch ${scratch}/pwned\` back\\slash\nline two`
 
+function divParent(html, id) {
+  // the class of the div that directly holds the element with this id (null: not found)
+  const stack = []
+  for (const m of html.matchAll(/<div\b([^>]*)>|<\/div>/g)) {
+    if (m[0] === '</div>') { stack.pop(); continue }
+    if (m[1].includes(`id="${id}"`)) return stack.length ? stack[stack.length - 1] : ''
+    stack.push((m[1].match(/class="([^"]*)"/) || [, ''])[1])
+  }
+
+  return null
+}
+
 switch (testCase) {
   case 'error_log_literal': {
     const stack = `Error: ${nasty}\n    at load (js/pages/home/index.js:1:1)`
@@ -309,6 +321,14 @@ switch (testCase) {
     const tag = (html.match(/<div\b[^>]*id="rezygiskd_reason"[^>]*>/) || [''])[0]
     const cls = ((tag.match(/class="([^"]*)"/) || [, ''])[1]).split(/\s+/)
     if (!cls.includes('lock') || cls.includes('desc')) fail(`rezygiskd_reason classes: ${JSON.stringify(cls)} (expected lock, not desc)`)
+    break
+  }
+  case 'monitor_reason_own_line': {
+    // the title row spreads its items across the card: the reason under the status, not a third
+    // item of that row, where it squeezes title and status until their words break
+    const html = readFileSync(join(root, 'webroot', 'js', 'pages', 'actions', 'index.html'), 'utf8')
+    const parent = divParent(html, 'monitor_reason')
+    if (parent === null || parent.split(/\s+/).includes('liste') || parent !== divParent(html, 'monitor_status')) fail(`monitor_reason in a div of class ${JSON.stringify(parent)}, monitor_status in ${JSON.stringify(divParent(html, 'monitor_status'))}`)
     break
   }
   case 'monitor_ctl_binary': {

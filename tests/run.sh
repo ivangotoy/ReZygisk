@@ -1184,6 +1184,7 @@ node_test home_zygote64_not_injected "WebUI: a 64-bit zygote reported as not inj
 node_test daemon_reason_shown "WebUI: Home shows why a ReZygiskd is not running, as text"
 node_test daemon_reason_readable "WebUI: the ReZygiskd reason on the Home status card has the card's text colour, readable in the light theme"
 node_test monitor_reason_shown "WebUI: Actions shows why the monitor stopped, as text, until a button changes the state"
+node_test monitor_reason_own_line "WebUI: the monitor reason on Actions sits under the status, not in the title row"
 node_test monitor_ctl_binary "WebUI: the monitor buttons use the installed zygisk-ptrace, also on 32-bit-only devices"
 node_test actions_listeners_once "WebUI: a monitor button tap runs one command, also after the Actions page was opened several times"
 node_test system_theme_follows_choice "WebUI: an OS light/dark switch follows the theme chosen in this session, not the one saved at start"
