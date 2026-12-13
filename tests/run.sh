@@ -802,6 +802,7 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook server_fork_fails "loader: a failed system_server fork runs no module and hands the failure to the native fork"
   c_test hook specialize_in_place "loader: specializing in place (no fork) is still handled as the child"
   c_test hook jni_table_full "loader: a JNI method beyond the 32-entry hook table is reported as not hooked"
+  c_test hook jni_hook_page_restored "loader: a hooked JNI method's ArtMethod page is the clean shared page again after cleanup, not a private copy"
   c_test hook jni_missing_class_keeps_names "loader: hooking the JNI methods of a missing class reports each as not hooked and keeps its name and signature"
   c_test hook register_table_race "loader: plt hook registration cannot overflow its table between check and lock"
   c_test hook exclude_table_race "loader: plt hook exclusion cannot overflow its table between check and lock"
@@ -818,7 +819,7 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook no_reopen_hook_keeps_zygisk "loader: with neither ReopenOrDetach nor ReopenFile hooked the child unloader removes the other hooks and keeps libzygisk.so mapped"
   c_test hook unmap_leaves_no_hook "loader: when the child unloader unmaps libzygisk.so no hook into it is left, with both ReopenOrDetach and ReopenFile present or only ReopenFile"
 else
-  CC_SKIPPED=$((CC_SKIPPED + 25))
+  CC_SKIPPED=$((CC_SKIPPED + 26))
   skip "loader: modules that fail to load are removed from zygiskd by their current index" "submodules not checked out (git submodule update --init)"
   skip "loader: after a removal zygiskd refused, a module asks for its own companion and module dir, not another module's" "submodules not checked out (git submodule update --init)"
   skip "loader: a module that never registers has no specialize hooks called (no stale table memory)" "submodules not checked out (git submodule update --init)"
@@ -829,6 +830,7 @@ else
   skip "loader: a failed system_server fork runs no module and hands the failure to the native fork" "submodules not checked out (git submodule update --init)"
   skip "loader: specializing in place (no fork) is still handled as the child" "submodules not checked out (git submodule update --init)"
   skip "loader: a JNI method beyond the 32-entry hook table is reported as not hooked" "submodules not checked out (git submodule update --init)"
+  skip "loader: a hooked JNI method's ArtMethod page is the clean shared page again after cleanup, not a private copy" "submodules not checked out (git submodule update --init)"
   skip "loader: hooking the JNI methods of a missing class reports each as not hooked and keeps its name and signature" "submodules not checked out (git submodule update --init)"
   skip "loader: plt hook registration cannot overflow its table between check and lock" "submodules not checked out (git submodule update --init)"
   skip "loader: plt hook exclusion cannot overflow its table between check and lock" "submodules not checked out (git submodule update --init)"

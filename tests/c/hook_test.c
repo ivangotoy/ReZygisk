@@ -4,11 +4,14 @@
    pthread_mutex_lock can run another registration first, the way a
    second thread could between the capacity check and the lock. */
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -707,6 +710,107 @@ static int test_jni_table_full(void) {
   return 1;
 }
 
+/* ---- JNI hooks: the ArtMethod page is the clean page again after cleanup ----
+   Hooking writes the method's entry slot. Since the ART page fix (stash_art_page,
+   sync_art_pages, the remap in rz_cleanup) that write lands on a copy, and cleanup
+   maps the untouched page back: an app sees its own clean page, not an anonymous
+   copy left by a write. The ArtMethod here sits in a MAP_PRIVATE page of a memfd,
+   like ART's methods in a file mapping; /proc/self/pagemap bit 61 tells the shared
+   page (1) from a private copy (0), bit 63 that the page is present. */
+static uintptr_t *art_slot;
+
+static jmethodID jp_GetMethodID(JNIEnv *e, jclass c, const char *n, const char *s) {
+  (void)e; (void)c;
+
+  return strcmp(n, nativeForkAndSpecialize_methods[0].name) == 0 && strcmp(s, nativeForkAndSpecialize_methods[0].signature) == 0 ? (jmethodID)1 : NULL;
+}
+static jlong jp_GetLongField(JNIEnv *e, jobject o, jfieldID f) { (void)e; (void)o; (void)f; return (jlong)(uintptr_t)art_slot; }
+/* like ART: RegisterNatives writes the new entry into the ArtMethod */
+static jint jp_RegisterNatives(JNIEnv *e, jclass c, const JNINativeMethod *m, jint n) {
+  (void)e; (void)c;
+  for (jint i = 0; i < n; i++) {
+    if (strcmp(m[i].name, nativeForkAndSpecialize_methods[0].name) == 0 && strcmp(m[i].signature, nativeForkAndSpecialize_methods[0].signature) == 0) *art_slot = (uintptr_t)m[i].fnPtr;
+  }
+
+  return 0;
+}
+
+/* pagemap entry of the page holding addr; 0 when it cannot be read */
+static uint64_t pagemap_entry(const void *addr) {
+  int fd = open("/proc/self/pagemap", O_RDONLY);
+  if (fd == -1) return 0;
+
+  uint64_t entry = 0;
+  long page = sysconf(_SC_PAGESIZE);
+  if (pread(fd, &entry, sizeof(entry), (off_t)((uintptr_t)addr / (uintptr_t)page * sizeof(entry))) != (ssize_t)sizeof(entry)) entry = 0;
+  close(fd);
+
+  return entry;
+}
+
+static int test_jni_hook_page_restored(void) {
+  /* stash_art_page skips every page under an unlimited stack limit: use a finite one */
+  struct rlimit stack;
+  if (getrlimit(RLIMIT_STACK, &stack) == -1) return 2;
+  if (stack.rlim_cur == RLIM_INFINITY) {
+    stack.rlim_cur = stack.rlim_max == RLIM_INFINITY || stack.rlim_max > 8 << 20 ? 8 << 20 : stack.rlim_max;
+    if (setrlimit(RLIMIT_STACK, &stack) == -1) return 2;
+  }
+
+  long page = sysconf(_SC_PAGESIZE);
+  const uintptr_t orig = 0x1234;
+  int fd = memfd_create("artmethod", 0);
+  if (fd == -1 || ftruncate(fd, page) == -1 || pwrite(fd, &orig, sizeof(orig), 0) != (ssize_t)sizeof(orig)) return 2;
+  art_slot = mmap(NULL, (size_t)page, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+  close(fd);
+  if (art_slot == MAP_FAILED) return 2;
+
+  /* control: read, the page is present and shared, as the measurement needs */
+  volatile uintptr_t before = *art_slot;
+  uint64_t entry = pagemap_entry(art_slot);
+  if (before != orig || !(entry >> 63 & 1) || !(entry >> 61 & 1)) {
+    printf("fixture: page before hooking present %d shared %d\n", (int)(entry >> 63 & 1), (int)(entry >> 61 & 1));
+
+    return 2;
+  }
+
+  struct JNINativeInterface table = {
+    .FindClass = f_FindClass, .GetMethodID = jp_GetMethodID, .GetStaticMethodID = f_GetStaticMethodID,
+    .ToReflectedMethod = f_ToReflectedMethod, .CallIntMethod = f_CallIntMethod, .ExceptionCheck = f_ExceptionCheck,
+    .ExceptionClear = f_ExceptionClear, .DeleteLocalRef = f_DeleteLocalRef, .GetLongField = jp_GetLongField,
+    .RegisterNatives = jp_RegisterNatives
+  };
+  JNIEnv env_table = &table;
+  JNIEnv *env = &env_table;
+  can_hook_jni = true;
+  MODIFIER_NATIVE = 0x100;
+  art_method_field = (jfieldID)1;
+  data_offset = 0;
+
+  do_hook_zygote(env);
+  if (*art_slot == orig || nativeForkAndSpecialize_orig != (void *)orig) {
+    printf("nativeForkAndSpecialize not hooked: slot %#lx, backup %p\n", (unsigned long)*art_slot, nativeForkAndSpecialize_orig);
+
+    return 1;
+  }
+
+  struct zygisk_context ctx;
+  memset(&ctx, 0, sizeof(ctx));
+  ctx.env = env;
+  ctx.pid = 0;
+  rz_cleanup(&ctx);
+
+  /* the slot first: reading it faults the page in */
+  uintptr_t after = *art_slot;
+  entry = pagemap_entry(art_slot);
+  if (!(entry >> 63 & 1)) return 2;
+  if (after == orig && (entry >> 61 & 1)) return 0;
+
+  printf("after cleanup: slot %#lx (original %#lx), page shared %d (0: a private copy left by the hook)\n", (unsigned long)after, (unsigned long)orig, (int)(entry >> 61 & 1));
+
+  return 1;
+}
+
 /* ---- PLT hook registration (R15 :668, :685) ---- */
 static int (*reenter)(void) = NULL;
 
@@ -1117,6 +1221,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "server_fork_fails") == 0) return test_fork_fails(true);
   if (strcmp(argv[1], "specialize_in_place") == 0) return test_specialize_in_place();
   if (strcmp(argv[1], "jni_table_full") == 0) return test_jni_table_full();
+  if (strcmp(argv[1], "jni_hook_page_restored") == 0) return test_jni_hook_page_restored();
   if (strcmp(argv[1], "jni_missing_class_keeps_names") == 0) return test_jni_missing_class_keeps_names();
   if (strcmp(argv[1], "register_table_race") == 0) return table_race(false);
   if (strcmp(argv[1], "exclude_table_race") == 0) return table_race(true);
