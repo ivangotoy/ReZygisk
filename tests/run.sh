@@ -1444,7 +1444,6 @@ if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && comm
         echo 'SERVER_URL=https://forge.invalid REPOSITORY=example/mod API=https://forge.invalid/api/v1/repos/example/mod'
         sed -n '/^load_conf() {/,/^}/p' "$R/.forgejo/module-ci.sh"
         echo 'load_conf "$CONF"'
-        echo '[ -z "${CASE_OLD:-}" ] || CHANGES_FILE="" CHANGELOG_PATH=README.md'
         echo 'VERSION="v9 (900-0123abc-release)-ci7" VC=900 ZIP_URL=https://forge.invalid/example/mod/releases/download/v9/mod-v9.zip'
         echo 'AUTH_DIR=$(mktemp -d) AUTH_H=$AUTH_DIR/header; : > "$AUTH_H"'
         echo 'git_auth() { git "$@"; }'
@@ -1467,6 +1466,8 @@ esac
 EOF
     chmod 755 "$LW/bin/curl"
     printf '%s\n' '[{"tag_name": "v-prev", "draft": false, "body": "Built by module-release #1.\nversionCode 800\nsha256 x"}]' > "$LW/page-1.json"
+    # a conf without CHANGES_FILE (the shape before it existed): load_conf's own default applies
+    sed 's/^CHANGES_FILE=.*/CHANGELOG_PATH=README.md/' "$R/.forgejo/module-ci.conf" > "$LW/old.conf"
     lg() { git -C "$LW/seed" -c user.name=t -c user.email=t@example.invalid "$@"; }
     if (git init -q -b main "$LW/seed" && printf 'readme\n' > "$LW/seed/README.md" && lg add README.md && lg commit -qm first && lg tag v-prev \
         && lg commit -q --allow-empty -m 'feat: an example change' \
@@ -1477,7 +1478,7 @@ EOF
             rm -rf "$LW/repo" "$LW/check"
             git -C "$LW/origin.git" update-ref refs/heads/main "$LSEED"
             if ! git clone -q -b main "$LW/origin.git" "$LW/repo" > /dev/null 2>&1; then bad "release changelog: $1" "fixture: clone failed, not run"; return; fi
-            if ! (cd "$LW/repo" && env PATH="$LW/bin:$PATH" TMPDIR="$LW" CONF="$R/.forgejo/module-ci.conf" ${LIST:+LIST=$LIST} ${CASE_OLD:+CASE_OLD=1} \
+            if ! (cd "$LW/repo" && env -u CHANGES_FILE PATH="$LW/bin:$PATH" TMPDIR="$LW" CONF="${CASE_CONF:-$R/.forgejo/module-ci.conf}" ${LIST:+LIST=$LIST} \
                 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
                 bash "$LW/changelog.sh") > "$LW/out" 2>&1; then
                 bad "release changelog: $1" "the release stopped: $(tail -n 3 "$LW/out")"; return
@@ -1508,8 +1509,12 @@ print("\n".join(problems))' "$LW/check" "$2" "$3" "$files")
             "Changes since v-prev:\\n\`\`\`\\n- feat: an example change\\n\`\`\`" "https://forge.invalid/example/mod/raw/branch/main/.forgejo/changelog.md"
         LIST=fail; changelog_case "unreadable release list: the file says not listed, update.json stays valid" \
             "Changes: not listed (the release list could not be read)" "https://forge.invalid/example/mod/raw/branch/main/.forgejo/changelog.md"; LIST=
-        CASE_OLD=1; changelog_case "without CHANGES_FILE the CHANGELOG_PATH file at the released commit is linked, no change list file" \
-            "" "https://forge.invalid/example/mod/raw/commit/$LSEED/README.md"; CASE_OLD=
+        if grep -q CHANGES_FILE "$LW/old.conf" || ! grep -qx 'CHANGELOG_PATH=README.md' "$LW/old.conf"; then
+            bad "release changelog: without CHANGES_FILE" "fixture: module-ci.conf has no CHANGES_FILE line to replace, not run"
+        else
+            CASE_CONF="$LW/old.conf"; changelog_case "a conf without CHANGES_FILE links the CHANGELOG_PATH file at the released commit, no change list file" \
+                "" "https://forge.invalid/example/mod/raw/commit/$LSEED/README.md"; CASE_CONF=
+        fi
     else
         bad "release changelog: fixture repository could not be built, not run"
     fi
