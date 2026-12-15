@@ -5,7 +5,7 @@
 #                                   (the build runs as an unprivileged user)
 #   module-ci.sh release <workdir>  forge token: version + updateJson into the zip,
 #                                   draft -> upload -> download back and verify ->
-#                                   publish -> commit update.json
+#                                   publish -> commit update.json (+ the change list file)
 # The release body holds the run, source commit, "versionCode N", "sha256 <hash>  <zip>" and
 # "updateJson <url>" lines, then "Changes since <previous tag>:" and a fenced block of "- <subject>"
 # lines: the first-parent subjects of main since the previous published release (CI's own
@@ -25,14 +25,19 @@
 #   VERSION_CODE_OFFSET             added to the built versionCode (default 0)
 #   UPDATE_JSON_PATH                update.json path in main (default .forgejo/update.json)
 #   SYNC_ROOT_PROP                  fork-owned module.prop in main kept at the released version
-#   CHANGELOG_PATH                  changelog file in the tree ("" = none)
+#   CHANGES_FILE                    path in main the release writes the change list to ("# <ZIP_PREFIX>
+#                                   <version>" and the release body's change lines), committed with
+#                                   update.json; its raw/branch/main URL is the update.json "changelog"
+#                                   ("" = none: CHANGELOG_PATH below)
+#   CHANGELOG_PATH                  without CHANGES_FILE: changelog file in the tree, linked at the
+#                                   released commit ("" = none)
 #   build()                         runs in the tree, leaves the module zip at "$OUT/module.zip"
 #   prebuilt()                      instead of the upstream check + build: puts an upstream release zip at
 #                                   "$OUT/module.zip" and a one-line source note in "$OUT/upstream-desc"
 #   release_files()                 optional, release step: writes extra fork-only files for the
 #                                   update.json commit (in-app update feeds) and lists them in
 #                                   RELEASE_FILES; sees VERSION VC TAG ZIP_NAME ZIP_URL ZIP_SHA ZIP_SIZE
-#                                   BUILT_VERSION SRC_SHA BODY CHANGELOG_URL UPDATE_URL
+#                                   BUILT_VERSION SRC_SHA BODY CHANGES CHANGELOG_URL UPDATE_URL
 set -euo pipefail
 # git has no timeout of its own: a fetch/clone/push whose server stops sending fails after
 # 60 s below 1 KiB/s instead of holding the runner until the job timeout (values set by the
@@ -67,7 +72,7 @@ print(d)' "$1"; }
 pack_paths() { (cd "$WORK" && zip -qr9 -X "$OUT/module.zip" "$@" -x '*/.gitkeep'); }
 load_conf() {
     UPSTREAM_URL="" UPSTREAM_BRANCH="" ZIP_PREFIX="${REPOSITORY#*/}" VERSION_CODE_FLOOR=0 VERSION_CODE_OFFSET=0
-    UPDATE_JSON_PATH=".forgejo/update.json" SYNC_ROOT_PROP="" CHANGELOG_PATH=""
+    UPDATE_JSON_PATH=".forgejo/update.json" SYNC_ROOT_PROP="" CHANGES_FILE="" CHANGELOG_PATH=""
     . "$1"
 }
 
@@ -227,7 +232,9 @@ ZIP_NAME="$ZIP_PREFIX-$TAG.zip"
 UPDATE_URL="$SERVER_URL/$REPOSITORY/raw/branch/main/$UPDATE_JSON_PATH"
 ZIP_URL="$SERVER_URL/$REPOSITORY/releases/download/$TAG/$ZIP_NAME"
 CHANGELOG_URL=""
-if [ -n "$CHANGELOG_PATH" ] && git cat-file -e "$SRC_SHA:$CHANGELOG_PATH" 2>/dev/null; then
+if [ -n "$CHANGES_FILE" ]; then
+    CHANGELOG_URL="$SERVER_URL/$REPOSITORY/raw/branch/main/$CHANGES_FILE"
+elif [ -n "$CHANGELOG_PATH" ] && git cat-file -e "$SRC_SHA:$CHANGELOG_PATH" 2>/dev/null; then
     CHANGELOG_URL="$SERVER_URL/$REPOSITORY/raw/commit/$SRC_SHA/$CHANGELOG_PATH"
 fi
 log "version $VERSION versionCode $VC tag $TAG"
@@ -355,8 +362,9 @@ else:
 # draft release, upload, download back, verify
 [ "$(http_code "/releases/tags/$TAG")" = 404 ] || die "release $TAG exists (or the check failed)"
 [ "$(http_code "/tags/$TAG")" = 404 ] || die "tag $TAG exists (or the check failed)"
+CHANGES="$(change_list)"
 BODY="$(printf 'Built by module-release #%s from %s (%s).\nversionCode %s\nsha256 %s  %s\nupdateJson %s\n\n%s' \
-    "$RUN_NUMBER" "${SRC_SHA:0:12}" "${DESC:-fork main}" "$VC" "$ZIP_SHA" "$ZIP_NAME" "$UPDATE_URL" "$(change_list)")"
+    "$RUN_NUMBER" "${SRC_SHA:0:12}" "${DESC:-fork main}" "$VC" "$ZIP_SHA" "$ZIP_NAME" "$UPDATE_URL" "$CHANGES")"
 REQ="$(python3 -I -c 'import json,sys;print(json.dumps({"tag_name":sys.argv[1],"target_commitish":"main","name":sys.argv[2],"body":sys.argv[3],"draft":True}))' "$TAG" "$ZIP_PREFIX $VERSION" "$BODY")"
 DRAFT_REQUESTED=1
 RELEASE_ID="$(api POST /releases -H 'Content-Type: application/json' -d "$REQ" | jget id)"
@@ -389,6 +397,11 @@ with open(path, "w") as f:
     f.write(json.dumps({"version": version, "versionCode": int(vc), "zipUrl": zip_url, "changelog": changelog}, indent=2) + "\n")
 PY
 git add -- "$UPDATE_JSON_PATH"
+if [ -n "$CHANGES_FILE" ]; then
+    mkdir -p "$(dirname "$CHANGES_FILE")"
+    printf '# %s %s\n\n%s\n' "$ZIP_PREFIX" "$VERSION" "$CHANGES" > "$CHANGES_FILE"
+    git add -- "$CHANGES_FILE"
+fi
 if declare -F release_files >/dev/null; then
     RELEASE_FILES="" ZIP_SIZE="$(stat -c %s "$ZIP")"
     release_files

@@ -1329,7 +1329,7 @@ fi
 # --- release changes (module-ci.sh release): the release body lists the first-parent subjects of
 # main since the previous published release, CI's own update.json commits left out, as "- " lines
 # in a fenced block; anything unreadable gives a "not listed" line, never a failed release. Real:
-# log/die/api, CHANGES_MAX and change_list(), and the statements from BODY= to the draft REQ=, cut
+# log/die/api, CHANGES_MAX and change_list(), and the statements from CHANGES= to the draft REQ=, cut
 # from .forgejo/module-ci.sh; stubbed: curl (a fake forge serving release list pages), the release
 # clone (a clone -b main, with its tags, of a local repository).
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
@@ -1344,7 +1344,7 @@ if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && comm
         sed -n '/^CHANGES_MAX=/p; /^change_list() {/,/^}/p' "$R/.forgejo/module-ci.sh"
         echo '[ -z "${CAP:-}" ] || CHANGES_MAX=$CAP'
         echo 'SRC_SHA=$(git rev-parse HEAD)'
-        sed -n '/^BODY=/,/^REQ=/p' "$R/.forgejo/module-ci.sh"
+        sed -n '/^CHANGES=/,/^REQ=/p' "$R/.forgejo/module-ci.sh"
         echo 'printf "%s" "$BODY" > "$BODY_OUT"; printf "%s" "$REQ" > "$BODY_OUT.req"'
     } > "$CW/changes.sh"
     # fake forge: GET .../releases?limit=50&page=N answers forge/page-N.json, [] past the last page;
@@ -1425,6 +1425,94 @@ PY
     fi
 else
     skip "release changes" "bash/python3/git missing"
+fi
+
+# --- release changelog (module-ci.sh release): the update.json "changelog" is the raw/branch/main URL
+# of the change list file the release commits next to update.json (CHANGES_FILE in module-ci.conf),
+# so the root manager shows the changes since the previous release; a "not listed" list still gives
+# a markdown file and a valid update.json; without CHANGES_FILE the CHANGELOG_PATH link is kept.
+# Real: load_conf() with .forgejo/module-ci.conf, log/die/api, change_list(), the CHANGELOG_URL
+# block, the CHANGES= line and the update.json commit step up to its push, cut from
+# .forgejo/module-ci.sh; stubbed: curl (a fake forge serving one release list page), git_auth (plain
+# git), origin (a local bare repository).
+if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
+    LW="$W"/release-changelog; rm -rf "$LW"; mkdir -p "$LW/bin"
+    {
+        echo 'set -euo pipefail'
+        echo 'SERVER_URL=https://forge.invalid REPOSITORY=example/mod API=https://forge.invalid/api/v1/repos/example/mod'
+        sed -n '/^load_conf() {/,/^}/p' "$R/.forgejo/module-ci.sh"
+        echo 'load_conf "$CONF"'
+        echo '[ -z "${CASE_OLD:-}" ] || CHANGES_FILE="" CHANGELOG_PATH=README.md'
+        echo 'VERSION="v9 (900-0123abc-release)-ci7" VC=900 ZIP_URL=https://forge.invalid/example/mod/releases/download/v9/mod-v9.zip'
+        echo 'AUTH_DIR=$(mktemp -d) AUTH_H=$AUTH_DIR/header; : > "$AUTH_H"'
+        echo 'git_auth() { git "$@"; }'
+        sed -n '/^log() {/p; /^die() {/p; /^api() {/,/^}/p' "$R/.forgejo/module-ci.sh"
+        sed -n '/^CHANGES_MAX=/p; /^change_list() {/,/^}/p' "$R/.forgejo/module-ci.sh"
+        echo 'SRC_SHA=$(git rev-parse HEAD)'
+        sed -n '/^CHANGELOG_URL=""/,/^fi/p' "$R/.forgejo/module-ci.sh"
+        sed -n '/^CHANGES=/p' "$R/.forgejo/module-ci.sh"
+        sed -n '/^# update.json (and the fork-owned module.prop) in main/,/^git_auth push/p' "$R/.forgejo/module-ci.sh"
+    } > "$LW/changelog.sh"
+    cat > "$LW/bin/curl" <<EOF
+#!/bin/sh
+for a in "\$@"; do u=\$a; done
+[ "\$LIST" = fail ] && exit 22
+case "\$u" in
+  */releases\?limit=50\&page=1) cat "$LW/page-1.json" ;;
+  */releases\?limit=50\&page=*) echo '[]' ;;
+  *) exit 22 ;;
+esac
+EOF
+    chmod 755 "$LW/bin/curl"
+    printf '%s\n' '[{"tag_name": "v-prev", "draft": false, "body": "Built by module-release #1.\nversionCode 800\nsha256 x"}]' > "$LW/page-1.json"
+    lg() { git -C "$LW/seed" -c user.name=t -c user.email=t@example.invalid "$@"; }
+    if (git init -q -b main "$LW/seed" && printf 'readme\n' > "$LW/seed/README.md" && lg add README.md && lg commit -qm first && lg tag v-prev \
+        && lg commit -q --allow-empty -m 'feat: an example change' \
+        && git clone -q --bare "$LW/seed" "$LW/origin.git") > /dev/null 2>&1; then
+        LSEED=$(git -C "$LW/seed" rev-parse main)
+        # changelog_case <name> <want change list text, "" = no file> <want update.json changelog URL>
+        changelog_case() {
+            rm -rf "$LW/repo" "$LW/check"
+            git -C "$LW/origin.git" update-ref refs/heads/main "$LSEED"
+            if ! git clone -q -b main "$LW/origin.git" "$LW/repo" > /dev/null 2>&1; then bad "release changelog: $1" "fixture: clone failed, not run"; return; fi
+            if ! (cd "$LW/repo" && env PATH="$LW/bin:$PATH" TMPDIR="$LW" CONF="$R/.forgejo/module-ci.conf" ${LIST:+LIST=$LIST} ${CASE_OLD:+CASE_OLD=1} \
+                GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
+                bash "$LW/changelog.sh") > "$LW/out" 2>&1; then
+                bad "release changelog: $1" "the release stopped: $(tail -n 3 "$LW/out")"; return
+            fi
+            if ! git clone -q -b main "$LW/origin.git" "$LW/check" > /dev/null 2>&1; then bad "release changelog: $1" "fixture: pushed main not readable"; return; fi
+            files=$(git -C "$LW/check" show --name-only --format= HEAD | LC_ALL=C sort | tr '\n' ' ')
+            got=$(python3 -I -c '
+import json, os, sys
+repo, want, url, files = sys.argv[1:5]
+problems = []
+try:
+    d = json.load(open(os.path.join(repo, ".forgejo/update.json")))
+    if d.get("changelog") != url: problems.append("update.json changelog %r, expected %r" % (d.get("changelog"), url))
+    if d.get("versionCode") != 900: problems.append("update.json versionCode %r" % d.get("versionCode"))
+except ValueError as e:
+    problems.append("update.json is not valid JSON: %s" % e)
+f = os.path.join(repo, ".forgejo/changelog.md")
+if want:
+    exp = "# ReZygisk v9 (900-0123abc-release)-ci7\n\n" + want.replace("\\n", "\n") + "\n"
+    if not os.path.exists(f): problems.append("no .forgejo/changelog.md on the pushed main")
+    elif open(f).read() != exp: problems.append("changelog.md:\n%s\nexpected:\n%s" % (open(f).read(), exp))
+    if files.split() != [".forgejo/changelog.md", ".forgejo/update.json"]: problems.append("the release commit holds: %s" % files)
+elif os.path.exists(f): problems.append("a changelog.md was committed without CHANGES_FILE")
+print("\n".join(problems))' "$LW/check" "$2" "$3" "$files")
+            if [ -z "$got" ]; then ok "release changelog: $1"; else bad "release changelog: $1" "$got"; fi
+        }
+        changelog_case "update.json links the change list file committed with it, holding the changes since the previous release" \
+            "Changes since v-prev:\\n\`\`\`\\n- feat: an example change\\n\`\`\`" "https://forge.invalid/example/mod/raw/branch/main/.forgejo/changelog.md"
+        LIST=fail; changelog_case "unreadable release list: the file says not listed, update.json stays valid" \
+            "Changes: not listed (the release list could not be read)" "https://forge.invalid/example/mod/raw/branch/main/.forgejo/changelog.md"; LIST=
+        CASE_OLD=1; changelog_case "without CHANGES_FILE the CHANGELOG_PATH file at the released commit is linked, no change list file" \
+            "" "https://forge.invalid/example/mod/raw/commit/$LSEED/README.md"; CASE_OLD=
+    else
+        bad "release changelog: fixture repository could not be built, not run"
+    fi
+else
+    skip "release changelog" "bash/python3/git missing"
 fi
 
 # --- release input (module-ci.sh release): the release is of the dispatched commit itself. A src
