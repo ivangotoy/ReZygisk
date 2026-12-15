@@ -1288,9 +1288,8 @@ static bool load_modules_only(void) {
 
       /* INFO: In case a module failed to load, update the list of available modules
            in ReZygiskd to avoid a mismatch between the loaded modules in ReZygisk
-           Zygote library and the available modules in ReZygiskd. */
-      /* TODO: Update the list of modules for ReZygisk monitor, so that it can update
-                 for WebUI. That is simply cosmetic, though. */
+           Zygote library and the available modules in ReZygiskd. ReZygiskd then
+           sends the new list to the ReZygisk monitor (state.json, WebUI). */
       if (rezygiskd_remove_module(i - removed)) removed++;
 
       continue;

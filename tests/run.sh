@@ -623,6 +623,7 @@ c_test zygiskd_daemon accept_emfile_exits "zygiskd: accept() EMFILE still ends t
 c_test zygiskd_daemon accept_enfile_exits "zygiskd: accept() ENFILE still ends the daemon (no busy retry loop)"
 c_test zygiskd_daemon accept_einval_exits "zygiskd: other accept() errors still end the daemon"
 c_test zygiskd_daemon accept_econnaborted_log_fails "zygiskd: accept() errno is judged before logging can change it"
+c_test zygiskd_daemon remove_module_updates_monitor "zygiskd: a module removed after it failed to load is dropped from the list sent to the monitor"
 
 # same daemon with a 300 ms peer timeout (ZYGISKD_PEER_TIMEOUT_MS)
 c_build zygiskd_daemon_timeout "$R/tests/c/zygiskd_daemon_test.c" "$R/zygiskd/src/utils.c" -DZYGISKD_PEER_TIMEOUT_MS=300
@@ -733,6 +734,7 @@ c_test monitor new_process_hands_back_signal "monitor: a new process first seen 
 c_test monitor auto_stop_updates_status "monitor: an automatic stop is shown in module.prop once init is released"
 c_test monitor status_no_line_injection "monitor: line breaks in the daemon error text add no module.prop lines"
 c_test monitor info_module_count_bounded "monitor: module count larger than the datagram allocates nothing for it"
+c_test monitor info_replaces_modules "monitor: a later daemon info replaces the module list in state.json"
 c_test monitor ctl_start_seizes "monitor: ctl start seizes init and traces"
 c_test monitor ctl_start_seize_fails "monitor: ctl start stays stopped when init cannot be seized"
 c_test monitor exec_stop_unknown_program "monitor: a process at its exec stop whose program cannot be read is detached, not left stopped"

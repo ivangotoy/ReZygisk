@@ -229,7 +229,21 @@ int t_listener(const char *path) {
   return unix_listener_from_path(sock_path);
 }
 
-void t_sendto(const char *path, const void *buf, size_t len) { (void)path; (void)buf; (void)len; }
+/* datagrams to the monitor: appended to datagrams.bin in the daemon's dir ($TEST_DIR) as
+   <uint32 length><bytes> when a case asks for them */
+static bool record_datagrams = false;
+
+void t_sendto(const char *path, const void *buf, size_t len) {
+  (void)path;
+  if (!record_datagrams) return;
+
+  FILE *f = fopen("datagrams.bin", "ab");
+  if (f == NULL) return;
+  uint32_t n = (uint32_t)len;
+  fwrite(&n, sizeof(n), 1, f);
+  fwrite(buf, 1, len, f);
+  fclose(f);
+}
 void t_set_context(const char *context) { (void)context; }
 
 int __system_property_get(const char *name, char *value) { (void)name; value[0] = '\0'; return 0; }
@@ -691,6 +705,93 @@ static int gone_client(bool remove_module) {
     return result;
 }
 
+/* the recorded DAEMON_SET_INFO datagrams: how many, and the module names of the last one
+   joined with ',' (-1: no record file or a malformed record) */
+static int last_set_info(int *infos, uint32_t *count, char *names, size_t size) {
+  *infos = 0; *count = 0; names[0] = '\0';
+  FILE *f = fopen("datagrams.bin", "rb");
+  if (f == NULL) return -1;
+
+  int rc = 0;
+  uint32_t n = 0;
+  static char buf[65536];
+  while (fread(&n, sizeof(n), 1, f) == 1) {
+    if (n > sizeof(buf) || fread(buf, 1, n, f) != n) { rc = -1; break; }
+    if (n < sizeof(struct rzd_msg_header)) { rc = -1; break; }
+
+    struct rzd_msg_header *hdr = (struct rzd_msg_header *)buf;
+    if (hdr->cmd != DAEMON_SET_INFO) continue;
+    if (n < sizeof(struct rzd_msg_header) + sizeof(struct rzd_info_payload)) { rc = -1; break; }
+
+    struct rzd_info_payload *info = (struct rzd_info_payload *)hdr->data;
+    (*infos)++;
+    *count = info->modules_count;
+    names[0] = '\0';
+    const char *p = info->data, *end = buf + n;
+    for (uint32_t i = 0; i < info->modules_count && p < end; i++) {
+      if (i > 0) strncat(names, ",", size - strlen(names) - 1);
+      strncat(names, p, size - strlen(names) - 1);
+      p += strnlen(p, (size_t)(end - p)) + 1;
+    }
+  }
+  fclose(f);
+
+  return rc;
+}
+
+/* a module removed with RemoveModule (it failed to load in zygote) is also dropped from
+   the list the monitor shows: zygiskd sends a new DAEMON_SET_INFO without it */
+static int remove_module_updates_monitor(void) {
+  alarm(10);
+  if (make_modules(2) == -1) return 2;
+  const char *dir = getenv("TEST_DIR");
+  char record[PATH_MAX];
+  snprintf(record, sizeof(record), "%s/datagrams.bin", dir);
+  unlink(record);
+
+  record_datagrams = true;
+  pid_t daemon = start_daemon();
+  if (daemon == -1) return 2;
+
+  int result = 2;
+  int infos = 0;
+  uint32_t before = 0, after = 0;
+  char first[1024], last[1024];
+  /* the start info is sent before the listener exists, so it is recorded by now */
+  if (last_set_info(&infos, &before, first, sizeof(first)) == -1 || infos != 1 || before < 2) {
+    printf("start info: %d DAEMON_SET_INFO datagram(s) listing %u module(s)\n", infos, before);
+    goto out;
+  }
+
+  int fd = connect_daemon();
+  if (fd == -1) goto out;
+  uint8_t action = RemoveModule, ack = 0;
+  size_t index = 0;
+  if (write(fd, &action, 1) != 1 || write(fd, &index, sizeof(index)) != (ssize_t)sizeof(index) || read(fd, &ack, 1) != 1 || ack != 1) {
+    printf("RemoveModule 0 answered %u\n", ack);
+    close(fd);
+    goto out;
+  }
+  close(fd);
+
+  /* the info goes out after the answer: the next request on the serial loop is read
+     only once it is sent */
+  if (module_count() != before - 1) { printf("module count after RemoveModule is not %u\n", before - 1); goto out; }
+
+  result = 1;
+  if (last_set_info(&infos, &after, last, sizeof(last)) == -1) { printf("malformed datagram record\n"); goto out; }
+
+  const char *want = strchr(first, ',') + 1;
+  if (infos == 2 && after == before - 1 && strcmp(last, want) == 0) result = 0;
+  else printf("%d DAEMON_SET_INFO datagram(s), the last listing %u module(s) \"%s\"; expected 2, the last listing %u: \"%s\"\n", infos, after, last, before - 1, want);
+
+  out:
+    kill(daemon, SIGKILL);
+    waitpid(daemon, NULL, 0);
+
+    return result;
+}
+
 /* a module companion inherits no zygiskd fd but its own channel: not the
    listener, not the client whose request spawned it, not the daemon end
    of an earlier companion */
@@ -830,6 +931,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "companion_channel_untimed") == 0) return companion_channel_untimed();
   if (strcmp(argv[1], "companion_spawn_hangs") == 0) return companion_spawn_hangs();
   if (strcmp(argv[1], "gone_client_remove_module") == 0) return gone_client(true);
+  if (strcmp(argv[1], "remove_module_updates_monitor") == 0) return remove_module_updates_monitor();
   if (strcmp(argv[1], "gone_client_process_flags") == 0) return gone_client(false);
   if (strcmp(argv[1], "companion_handshake_stalls") == 0) return companion_handshake_stalls(false);
   if (strcmp(argv[1], "companion_handshake_stalls_ends") == 0) return companion_handshake_stalls(true);

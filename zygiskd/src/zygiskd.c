@@ -303,6 +303,43 @@ static int spawn_companion(char *restrict argv[], char *restrict name, int lib_f
   _exit(0);
 }
 
+/* INFO: Tells the monitor the root implementation and the modules ReZygiskd
+           currently serves (WebUI and module.prop description) */
+static bool send_info(struct root_impl impl, const struct Context *context) {
+  size_t info_len = sizeof(struct rzd_info_payload);
+  for (size_t i = 0; i < context->len; i++) {
+    info_len += strlen(context->modules[i].name) + 1;
+  }
+
+  struct rzd_msg_header *message = malloc(sizeof(struct rzd_msg_header) + info_len);
+  if (message == NULL) {
+    LOGE("Failed allocating info message: %s", strerror(errno));
+
+    return false;
+  }
+
+  message->cmd = DAEMON_SET_INFO;
+  message->len = (uint32_t)info_len;
+
+  struct rzd_info_payload *info = (void *)message->data;
+  stringify_root_impl_name(impl, info->impl);
+  info->modules_count = (uint32_t)context->len;
+
+  char *raw_payload = info->data;
+  for (size_t i = 0; i < context->len; i++) {
+    size_t module_name_len = strlen(context->modules[i].name);
+    memcpy(raw_payload, context->modules[i].name, module_name_len + 1);
+    raw_payload += module_name_len + 1;
+  }
+
+  unix_datagram_sendto(CONTROLLER_SOCKET, message, sizeof(struct rzd_msg_header) + info_len);
+  free(message);
+
+  LOGI("Sent root implementation and modules information to controller socket");
+
+  return true;
+}
+
 /* WARNING: Dynamic memory based */
 void zygiskd_start(char *restrict argv[]) {
   /* INFO: When implementation is None or Multiple, it won't set the values
@@ -339,39 +376,12 @@ void zygiskd_start(char *restrict argv[]) {
   } else {
     load_modules(&context);
 
-    size_t info_len = sizeof(struct rzd_info_payload);
-    for (size_t i = 0; i < context.len; i++) {
-      info_len += strlen(context.modules[i].name) + 1;
-    }
-
-    struct rzd_msg_header *message = malloc(sizeof(struct rzd_msg_header) + info_len);
-    if (message == NULL) {
-      LOGE("Failed allocating info message: %s", strerror(errno));
-
+    if (!send_info(impl, &context)) {
       free_modules(&context);
       root_impl_cleanup();
 
       return;
     }
-
-    message->cmd = DAEMON_SET_INFO;
-    message->len = (uint32_t)info_len;
-
-    struct rzd_info_payload *info = (void *)message->data;
-    stringify_root_impl_name(impl, info->impl);
-    info->modules_count = (uint32_t)context.len;
-
-    char *raw_payload = info->data;
-    for (size_t i = 0; i < context.len; i++) {
-      size_t module_name_len = strlen(context.modules[i].name);
-      memcpy(raw_payload, context.modules[i].name, module_name_len + 1);
-      raw_payload += module_name_len + 1;
-    }
-
-    unix_datagram_sendto(CONTROLLER_SOCKET, message, sizeof(struct rzd_msg_header) + info_len);
-    free(message);
-
-    LOGI("Sent root implementation and modules information to controller socket");
   }
 
   int socket_fd = create_daemon_socket();
@@ -739,7 +749,11 @@ void zygiskd_start(char *restrict argv[]) {
         context.len--;
 
         ret = write_uint8_t(client_fd, 1);
-        ASSURE_SIZE_WRITE("RemoveModule", "response", ret, sizeof(uint8_t), break);
+        ASSURE_SIZE_WRITE("RemoveModule", "response", ret, sizeof(uint8_t), (void)0);
+
+        /* INFO: After the answer, so that zygote is not held: the monitor drops the
+                   module from its list, even when the answer could not be sent */
+        send_info(impl, &context);
 
         break;
       }

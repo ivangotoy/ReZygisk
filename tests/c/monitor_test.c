@@ -1193,6 +1193,56 @@ static int test_info_module_count_bounded(void) {
   return 1;
 }
 
+/* one DAEMON64_SET_INFO datagram with the given module names */
+static int send_info64(int fd, const char *const *names, uint32_t count) {
+  char packet[512];
+  memset(packet, 0, sizeof(packet));
+  struct rzd_msg_header *hdr = (struct rzd_msg_header *)packet;
+  struct rzd_info_payload *info = (struct rzd_info_payload *)hdr->data;
+  memcpy(info->impl, "Magisk", 7);
+  info->modules_count = count;
+  char *p = info->data;
+  for (uint32_t i = 0; i < count; i++) {
+    size_t n = strlen(names[i]) + 1;
+    memcpy(p, names[i], n);
+    p += n;
+  }
+  hdr->cmd = DAEMON64_SET_INFO;
+  hdr->len = (uint32_t)(p - hdr->data);
+  size_t total = (size_t)(p - packet);
+
+  return send(fd, packet, total, 0) == (ssize_t)total ? 0 : -1;
+}
+
+/* a later daemon info (zygiskd removed a module that failed to load) replaces the
+   module list in state.json */
+static int test_info_replaces_modules(void) {
+  if (write_prop(PROP_FIXTURE) == -1) return 2;
+  if (!prepare_environment()) return 2;
+
+  int sv[2];
+  if (socketpair(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK, 0, sv) == -1) return 2;
+  monitor_sock_fd = sv[0];
+
+  status64.supported = true;
+  status64.daemon_running = true;
+
+  static const char *const start[] = { "example_failing", "example_kept" };
+  static const char *const later[] = { "example_kept" };
+  if (send_info64(sv[1], start, 2) == -1) return 2;
+  rezygiskd_listener_callback();
+  if (send_info64(sv[1], later, 1) == -1) return 2;
+  rezygiskd_listener_callback();
+
+  char got[4096];
+  if (read_file(state_path, got, sizeof(got)) == -1) return 2;
+  if (strstr(got, "\"modules\": [\"example_kept\"]") && !has_trailing_comma(got)) return 0;
+
+  printf("state.json:\n%s\nexpected the modules of the later info only: [\"example_kept\"]\n", got);
+
+  return 1;
+}
+
 /* ctl start from STOPPED: tracing is on only if init was seized */
 static int ctl_start(bool seize_fails) {
   if (write_prop(PROP_FIXTURE) == -1) return 2;
@@ -1595,6 +1645,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "auto_stop_updates_status") == 0) return test_auto_stop_updates_status();
   if (strcmp(argv[1], "status_no_line_injection") == 0) return test_status_no_line_injection();
   if (strcmp(argv[1], "info_module_count_bounded") == 0) return test_info_module_count_bounded();
+  if (strcmp(argv[1], "info_replaces_modules") == 0) return test_info_replaces_modules();
   if (strcmp(argv[1], "ctl_start_seizes") == 0) return ctl_start(false);
   if (strcmp(argv[1], "ctl_start_seize_fails") == 0) return ctl_start(true);
   if (strcmp(argv[1], "listener_bind_fail_closes") == 0) return test_listener_bind_fail_closes();
