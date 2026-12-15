@@ -624,6 +624,8 @@ c_test zygiskd_daemon accept_enfile_exits "zygiskd: accept() ENFILE still ends t
 c_test zygiskd_daemon accept_einval_exits "zygiskd: other accept() errors still end the daemon"
 c_test zygiskd_daemon accept_econnaborted_log_fails "zygiskd: accept() errno is judged before logging can change it"
 c_test zygiskd_daemon remove_module_updates_monitor "zygiskd: a module removed after it failed to load is dropped from the list sent to the monitor"
+c_test zygiskd_daemon remove_module_answer_first "zygiskd: the RemoveModule answer does not wait for the module list sent to a slow monitor"
+c_test zygiskd_daemon remove_module_answer_lost "zygiskd: the module list goes to the monitor also when the RemoveModule answer cannot be delivered"
 
 # same daemon with a 300 ms peer timeout (ZYGISKD_PEER_TIMEOUT_MS)
 c_build zygiskd_daemon_timeout "$R/tests/c/zygiskd_daemon_test.c" "$R/zygiskd/src/utils.c" -DZYGISKD_PEER_TIMEOUT_MS=300

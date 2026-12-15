@@ -233,8 +233,14 @@ int t_listener(const char *path) {
    <uint32 length><bytes> when a case asks for them */
 static bool record_datagrams = false;
 
+/* when set, every datagram after the first (the start info) takes this long to send, like a
+   monitor whose queue is full (the real send waits up to ZYGISKD_PEER_TIMEOUT_MS) */
+static int slow_datagram_ms = 0;
+
 void t_sendto(const char *path, const void *buf, size_t len) {
   (void)path;
+  static int sent = 0;
+  if (slow_datagram_ms > 0 && sent++ > 0) usleep((useconds_t)slow_datagram_ms * 1000);
   if (!record_datagrams) return;
 
   FILE *f = fopen("datagrams.bin", "ab");
@@ -739,9 +745,15 @@ static int last_set_info(int *infos, uint32_t *count, char *names, size_t size) 
   return rc;
 }
 
+enum remove_mode { REMOVE_PLAIN, REMOVE_SLOW_MONITOR, REMOVE_ANSWER_LOST };
+
 /* a module removed with RemoveModule (it failed to load in zygote) is also dropped from
-   the list the monitor shows: zygiskd sends a new DAEMON_SET_INFO without it */
-static int remove_module_updates_monitor(void) {
+   the list the monitor shows: zygiskd sends a new DAEMON_SET_INFO without it.
+   REMOVE_SLOW_MONITOR: that datagram takes 1.5 s to send, the answer still comes at once
+   (zygote waits for it no longer than zygiskd may wait on the monitor).
+   REMOVE_ANSWER_LOST: the client takes in no answer (shutdown of its read side, so it
+   has not left), the info is still sent. */
+static int remove_module_updates_monitor(enum remove_mode mode) {
   alarm(10);
   if (make_modules(2) == -1) return 2;
   const char *dir = getenv("TEST_DIR");
@@ -750,6 +762,7 @@ static int remove_module_updates_monitor(void) {
   unlink(record);
 
   record_datagrams = true;
+  if (mode == REMOVE_SLOW_MONITOR) slow_datagram_ms = 1500;
   pid_t daemon = start_daemon();
   if (daemon == -1) return 2;
 
@@ -767,10 +780,33 @@ static int remove_module_updates_monitor(void) {
   if (fd == -1) goto out;
   uint8_t action = RemoveModule, ack = 0;
   size_t index = 0;
-  if (write(fd, &action, 1) != 1 || write(fd, &index, sizeof(index)) != (ssize_t)sizeof(index) || read(fd, &ack, 1) != 1 || ack != 1) {
-    printf("RemoveModule 0 answered %u\n", ack);
-    close(fd);
-    goto out;
+  if (write(fd, &action, 1) != 1 || write(fd, &index, sizeof(index)) != (ssize_t)sizeof(index)) { close(fd); goto out; }
+  if (mode == REMOVE_ANSWER_LOST) {
+    if (shutdown(fd, SHUT_RD) == -1) { close(fd); goto out; }
+  } else {
+    long long asked = monotonic_ms();
+    if (read(fd, &ack, 1) != 1 || ack != 1) {
+      printf("RemoveModule 0 answered %u\n", ack);
+      close(fd);
+      goto out;
+    }
+    long long waited = monotonic_ms() - asked;
+    if (mode == REMOVE_SLOW_MONITOR && waited >= 750) {
+      printf("the RemoveModule answer came after %lld ms: it waited for the datagram to the monitor\n", waited);
+      close(fd);
+      result = 1;
+      goto out;
+    }
+  }
+
+  /* the lost answer's client stays connected until the request was handled (a client that
+     left first is ignored, gone_client_remove_module): up to 3 s for the second info */
+  if (mode == REMOVE_ANSWER_LOST) {
+    for (int i = 0; i < 150; i++) {
+      int seen = 0; uint32_t c = 0; char n[16];
+      if (last_set_info(&seen, &c, n, sizeof(n)) == 0 && seen >= 2) break;
+      usleep(20000);
+    }
   }
   close(fd);
 
@@ -931,7 +967,9 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "companion_channel_untimed") == 0) return companion_channel_untimed();
   if (strcmp(argv[1], "companion_spawn_hangs") == 0) return companion_spawn_hangs();
   if (strcmp(argv[1], "gone_client_remove_module") == 0) return gone_client(true);
-  if (strcmp(argv[1], "remove_module_updates_monitor") == 0) return remove_module_updates_monitor();
+  if (strcmp(argv[1], "remove_module_updates_monitor") == 0) return remove_module_updates_monitor(REMOVE_PLAIN);
+  if (strcmp(argv[1], "remove_module_answer_first") == 0) return remove_module_updates_monitor(REMOVE_SLOW_MONITOR);
+  if (strcmp(argv[1], "remove_module_answer_lost") == 0) return remove_module_updates_monitor(REMOVE_ANSWER_LOST);
   if (strcmp(argv[1], "gone_client_process_flags") == 0) return gone_client(false);
   if (strcmp(argv[1], "companion_handshake_stalls") == 0) return companion_handshake_stalls(false);
   if (strcmp(argv[1], "companion_handshake_stalls_ends") == 0) return companion_handshake_stalls(true);
