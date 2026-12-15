@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Generic KernelSU module release pipeline (identical in every module repo).
+# Generic KernelSU module release pipeline. Each module repo keeps its own copy and the
+# copies differ; this one also writes the change list file (CHANGES_FILE).
 #
 #   module-ci.sh build <workdir>    no forge token: check upstream is already on main, build the zip
 #                                   (the build runs as an unprivileged user)
