@@ -1,4 +1,4 @@
-import { exec, fullScreen } from './kernelsu.js'
+import { exec, fullScreen, toast } from './kernelsu.js'
 import { setDark } from './themes/dark.js'
 import { setThemeData, themeList } from './themes/main.js'
 import { setLight } from './themes/light.js'
@@ -65,10 +65,14 @@ document.addEventListener('click', async (event) => {
 
   /* INFO: One single-quoted shell word: each ' becomes '\'' */
   const url = `'https://${getLink.replace(/'/g, `'\\''`)}'`
-  /* INFO: A failed exec opens the link in the WebView instead, once */
+  /* INFO: When no app opens the link, its address is shown. Never open it here:
+             every page in the manager's WebView has the ksu object, a root shell */
   const ptrace64Cmd = await exec(`am start -a android.intent.action.VIEW -d ${url}`).catch(() => null)
 
-  if (!ptrace64Cmd || ptrace64Cmd.errno !== 0) return window.open(`https://${getLink}`, "_blank", 'toolbar=0,location=0,menubar=0')
+  if (!ptrace64Cmd || ptrace64Cmd.errno !== 0) {
+    if (typeof ksu === 'undefined') window.open(`https://${getLink}`, '_blank', 'toolbar=0,location=0,menubar=0')
+    else toast(`https://${getLink}`)
+  }
 }, false)
 
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (event) => {

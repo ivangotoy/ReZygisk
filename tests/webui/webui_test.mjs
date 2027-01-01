@@ -543,7 +543,8 @@ switch (testCase) {
     break
   }
   case 'credit_link_exec_throws': {
-    // exec of am start fails outright: the link is opened once, without an error
+    // exec of am start fails outright: the address is shown once, without an error. The WebView
+    // must not open it: every page in it has ksu, a root shell
     await import(pathToFileURL(join(web, 'js', 'preloader.js')))
     await settle()
     const plainExec = ksu.exec
@@ -553,9 +554,11 @@ switch (testCase) {
     }
     const opened = []
     window.open = (url) => { opened.push(url); return {} }
+    toasts.length = 0
     for (const fn of documentHandlers.click || []) await fn({ target: { getAttribute: () => 'github.com/example' } })
     await settle()
-    if (opened.length !== 1) fail(`link opened ${opened.length} times: ${JSON.stringify(opened)}`)
+    if (opened.length !== 0) fail(`the WebView opened ${JSON.stringify(opened)}`)
+    if (JSON.stringify(toasts) !== '["https://github.com/example"]') fail(`toasts: ${JSON.stringify(toasts)}`)
     break
   }
   case 'credit_link_without_ksu': {

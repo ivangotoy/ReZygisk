@@ -1199,7 +1199,7 @@ node_test error_log_no_error_object "WebUI: an error event without an error obje
 node_test rejection_log_literal "WebUI: rejection reason reaches the log file literally, never as shell code"
 node_test module_ids_validated "WebUI: module ids outside the module id charset never reach the shell"
 node_test credit_link_quoted "WebUI: a credit link reaches am start as one quoted word"
-node_test credit_link_exec_throws "WebUI: a credit link whose am start cannot run is opened once, without an error"
+node_test credit_link_exec_throws "WebUI: a credit link whose am start cannot run shows its address once and is not opened beside ksu"
 node_test credit_link_without_ksu "WebUI: without KernelSU (desktop browser) a credit link opens instead of throwing"
 node_test dev_stand_ins_current "WebUI: the desktop stand-in answers list the shipped languages and the module names the modules page asks for"
 node_test error_log_exec_throws "WebUI: a log command whose exec cannot run leaves no unhandled rejection for the error handlers to log again"
