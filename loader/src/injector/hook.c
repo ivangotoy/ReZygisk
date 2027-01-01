@@ -259,6 +259,37 @@ struct FileDescriptorInfo {
   const bool is_sock;
 };
 
+/* INFO: With fdsan on, bionic's close() aborts on a fd that a FILE, DIR or unique_fd owns, so
+           a leaked fd is closed with its owner's tag. Before Android 10 there is no fdsan. */
+static void close_leaked_fd(int fd) {
+  uint64_t (*android_fdsan_get_owner_tag)(int) = (uint64_t (*)(int))dlsym(RTLD_DEFAULT, "android_fdsan_get_owner_tag");
+  int (*android_fdsan_close_with_tag)(int, uint64_t) = (int (*)(int, uint64_t))dlsym(RTLD_DEFAULT, "android_fdsan_close_with_tag");
+
+  if (android_fdsan_get_owner_tag && android_fdsan_close_with_tag) android_fdsan_close_with_tag(fd, android_fdsan_get_owner_tag(fd));
+  else close(fd);
+}
+
+/* INFO: Detaches a fd like AOSP's DetachDescriptors and DetachSocket: /dev/null takes its place, so
+           the owner's fdsan tag stays and its later close is still right. */
+static void detach_fd(int fd) {
+  int dev_null_fd = open("/dev/null", O_RDWR | O_CLOEXEC);
+  if (dev_null_fd == -1) {
+    PLOGE("Failed to open /dev/null");
+
+    close_leaked_fd(fd);
+
+    return;
+  }
+
+  if (dup3(dev_null_fd, fd, O_CLOEXEC) == -1) {
+    PLOGE("Failed to dup3 /dev/null over fd %d", fd);
+
+    close_leaked_fd(fd);
+  }
+
+  close(dev_null_fd);
+}
+
 /* INFO: This hook avoids that umounted overlays made by root modules lead to Zygote
            to Abort its operation as it cannot open anymore.
 
@@ -282,7 +313,7 @@ DCL_HOOK_FUNC(void, _ZNK18FileDescriptorInfo14ReopenOrDetach, void *_this, void 
   if (access(file_path, F_OK) == -1) {
     LOGD("Failed to open file %s, detaching it", file_path);
 
-    close(fd);
+    detach_fd(fd);
 
     return;
   }
@@ -307,7 +338,7 @@ DCL_HOOK_FUNC(void, _ZNK18FileDescriptorInfo10ReopenFile, void *_this, void *fai
   if (access(file_path, F_OK) == -1) {
     LOGD("Failed to open file %s, detaching it", file_path);
 
-    close(fd);
+    detach_fd(fd);
 
     return;
   }
@@ -1143,16 +1174,6 @@ static int sigmask(int how, int signum) {
 }
 
 static bool load_modules_only(void);
-
-/* INFO: With fdsan on, bionic's close() aborts on a fd that a FILE, DIR or unique_fd owns, so
-           a leaked fd is closed with its owner's tag. Before Android 10 there is no fdsan. */
-static void close_leaked_fd(int fd) {
-  uint64_t (*android_fdsan_get_owner_tag)(int) = (uint64_t (*)(int))dlsym(RTLD_DEFAULT, "android_fdsan_get_owner_tag");
-  int (*android_fdsan_close_with_tag)(int, uint64_t) = (int (*)(int, uint64_t))dlsym(RTLD_DEFAULT, "android_fdsan_close_with_tag");
-
-  if (android_fdsan_get_owner_tag && android_fdsan_close_with_tag) android_fdsan_close_with_tag(fd, android_fdsan_get_owner_tag(fd));
-  else close(fd);
-}
 
 static void rz_fork_pre(struct zygisk_context *ctx) {
   int (*android_fdsan_get_error_level)(void) = dlsym(RTLD_DEFAULT, "android_fdsan_get_error_level");

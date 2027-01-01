@@ -839,6 +839,9 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook exempt_fd_result "loader: exemptFd (API v4) returns whether the fd stays open"
   c_test hook leaked_fd_closed_as_owner "loader: the child gets zygote's fdsan level back, and a leaked fd a FILE owns is closed without an fdsan abort"
   c_test hook leaked_fd_closed_without_fdsan "loader: a leaked fd is closed where bionic has no fdsan (before Android 10)"
+  c_test hook reopen_or_detach_gone_file "loader: an owned fd whose file is gone becomes /dev/null in ReopenOrDetach without an fdsan abort, and its owner can still close it"
+  c_test hook reopen_file_gone_file "loader: an owned fd whose file is gone becomes /dev/null in ReopenFile (Android 18) without an fdsan abort, and its owner can still close it"
+  c_test hook reopen_present_file "loader: an fd whose file is still there goes untouched to the native ReopenOrDetach or ReopenFile"
   c_test hook failed_unhook_frees_names_once "loader: a PLT unhook that fails after PLTI freed earlier slots' names leaves no freed name to read or free again"
   c_test hook unmatched_unhook_keeps_unhooking "loader: an unhook of a symbol that was never hooked still lets the later hooks be removed"
   c_test hook property_get_unhook_fails "loader: a property_get unhook that fails in zygote neither loads the modules again nor lets a child unmap libzygisk.so under that hook"
@@ -847,7 +850,7 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook no_reopen_hook_keeps_zygisk "loader: with neither ReopenOrDetach nor ReopenFile hooked the child unloader removes the other hooks and keeps libzygisk.so mapped"
   c_test hook unmap_leaves_no_hook "loader: when the child unloader unmaps libzygisk.so no hook into it is left, with both ReopenOrDetach and ReopenFile present or only ReopenFile"
 else
-  CC_SKIPPED=$((CC_SKIPPED + 39))
+  CC_SKIPPED=$((CC_SKIPPED + 42))
   skip "loader: modules that fail to load are removed from zygiskd by their current index" "submodules not checked out (git submodule update --init)"
   skip "loader: after a removal zygiskd refused, a module asks for its own companion and module dir, not another module's" "submodules not checked out (git submodule update --init)"
   skip "loader: a module that never registers has no specialize hooks called (no stale table memory)" "submodules not checked out (git submodule update --init)"
@@ -880,6 +883,9 @@ else
   skip "loader: exemptFd (API v4) returns whether the fd stays open" "submodules not checked out (git submodule update --init)"
   skip "loader: the child gets zygote's fdsan level back, and a leaked fd a FILE owns is closed without an fdsan abort" "submodules not checked out (git submodule update --init)"
   skip "loader: a leaked fd is closed where bionic has no fdsan (before Android 10)" "submodules not checked out (git submodule update --init)"
+  skip "loader: an owned fd whose file is gone becomes /dev/null in ReopenOrDetach without an fdsan abort, and its owner can still close it" "submodules not checked out (git submodule update --init)"
+  skip "loader: an owned fd whose file is gone becomes /dev/null in ReopenFile (Android 18) without an fdsan abort, and its owner can still close it" "submodules not checked out (git submodule update --init)"
+  skip "loader: an fd whose file is still there goes untouched to the native ReopenOrDetach or ReopenFile" "submodules not checked out (git submodule update --init)"
   skip "loader: a PLT unhook that fails after PLTI freed earlier slots' names leaves no freed name to read or free again" "submodules not checked out (git submodule update --init)"
   skip "loader: an unhook of a symbol that was never hooked still lets the later hooks be removed" "submodules not checked out (git submodule update --init)"
   skip "loader: a property_get unhook that fails in zygote neither loads the modules again nor lets a child unmap libzygisk.so under that hook" "submodules not checked out (git submodule update --init)"

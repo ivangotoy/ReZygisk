@@ -356,7 +356,9 @@ uint32_t rezygiskd_get_process_flags(uid_t u, const char *const p) { (void)u; (v
 static size_t companion_index = SIZE_MAX, module_dir_index = SIZE_MAX;
 int rezygiskd_get_module_dir(size_t i) { module_dir_index = i; return -1; }
 int rezygiskd_connect_companion(size_t i) { companion_index = i; return -1; }
-const char *read_std_string(const void *p) { (void)p; return ""; }
+/* the path of every FileDescriptorInfo: "" is a file that is gone */
+static const char *std_string = "";
+const char *read_std_string(const void *p) { (void)p; return std_string; }
 bool plti_remove_hook_by_prefix(struct plti *c, const char *l, const char *n, void **o) { return plti_model && model_remove(c, l, n, o); }
 bool plti_remove_hook(struct plti *c, const char *l, const char *n, void **o) { return plti_model && model_remove(c, l, n, o); }
 bool plti_init(struct plti *c) { (void)c; return false; }
@@ -1332,6 +1334,42 @@ static int leaked_fd_case(bool fdsan) {
   return 1;
 }
 
+static int native_reopens = 0;
+static void t_native_reopen(void *_this, void *fail_fn) { (void)_this; (void)fail_fn; native_reopens++; }
+
+/* an open fd of zygote's with an owner tag goes through one of the two reopen hooks, fdsan fatal.
+   File gone: the fd becomes /dev/null (close-on-exec), keeps its tag and its owner can close it.
+   File still there: the native function gets it untouched */
+static int reopen_case(bool reopen_file, bool gone) {
+  const uint64_t tag = 0x0100000000001234;
+  has_fdsan = true;
+  std_string = gone ? "" : "/proc/self/exe";
+  old__ZNK18FileDescriptorInfo14ReopenOrDetach = t_native_reopen;
+  old__ZNK18FileDescriptorInfo10ReopenFile = t_native_reopen;
+
+  int fd = open("/proc/self/exe", O_RDONLY);
+  struct stat before, after, null;
+  if (fd == -1 || fd >= 1024 || fstat(fd, &before) == -1 || stat("/dev/null", &null) == -1) return 2;
+  fdsan_tags[fd] = tag;
+  native_reopens = 0;
+
+  struct FileDescriptorInfo info = { .fd = fd, .open_flags = O_RDONLY };
+  if (reopen_file) new__ZNK18FileDescriptorInfo10ReopenFile(&info, NULL);
+  else new__ZNK18FileDescriptorInfo14ReopenOrDetach(&info, NULL);
+
+  bool is_open = fstat(fd, &after) == 0;
+  bool is_null = is_open && S_ISCHR(after.st_mode) && after.st_rdev == null.st_rdev && fcntl(fd, F_GETFD) == FD_CLOEXEC;
+  bool is_same = is_open && after.st_dev == before.st_dev && after.st_ino == before.st_ino && fcntl(fd, F_GETFD) == 0;
+  bool tag_kept = fdsan_tags[fd] == tag;
+  int closed = t_fdsan_close_with_tag(fd, tag);
+  if ((gone ? is_null : is_same) && native_reopens == !gone && tag_kept && closed == 0) return 0;
+
+  printf("%s, file %s: fd open %d, /dev/null %d, untouched %d, tag kept %d, owner's close %d, native calls %d\n", reopen_file ? "ReopenFile" : "ReopenOrDetach",
+         gone ? "gone" : "there", (int)is_open, (int)is_null, (int)is_same, (int)tag_kept, closed, native_reopens);
+
+  return 1;
+}
+
 /* exemptFd (API v4) answers whether the fd stays open */
 static int test_exempt_fd_result(void) {
   static struct zygisk_context ctx;
@@ -1684,6 +1722,9 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "exempt_fd_result") == 0) return test_exempt_fd_result();
   if (strcmp(argv[1], "leaked_fd_closed_as_owner") == 0) return leaked_fd_case(true);
   if (strcmp(argv[1], "leaked_fd_closed_without_fdsan") == 0) return leaked_fd_case(false);
+  if (strcmp(argv[1], "reopen_or_detach_gone_file") == 0) return reopen_case(false, true);
+  if (strcmp(argv[1], "reopen_file_gone_file") == 0) return reopen_case(true, true);
+  if (strcmp(argv[1], "reopen_present_file") == 0) return reopen_case(false, false) | reopen_case(true, false);
   if (strcmp(argv[1], "failed_unhook_frees_names_once") == 0) return test_failed_unhook_frees_names_once();
   if (strcmp(argv[1], "unmatched_unhook_keeps_unhooking") == 0) return test_unmatched_unhook_keeps_unhooking();
   if (strcmp(argv[1], "property_get_unhook_fails") == 0) return test_property_get_unhook_fails();
