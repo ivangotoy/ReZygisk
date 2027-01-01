@@ -1556,7 +1556,7 @@ fi
 # build step (module-ci.sh build): whatever the build user started is killed after the build,
 # failed or not. setpriv and chown are stubs: the stub runs only the build-user step and records
 # every other call without running it (here the test user may well be the build uid, and
-# `kill -9 -1` would end this session). A script with a kill that does not go through setpriv
+# `kill -9 -- -1` would end this session). A script with a kill that does not go through setpriv
 # is never run.
 if ! command -v bash >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
     skip "module-ci.sh build step" "bash/git missing"
@@ -1575,7 +1575,7 @@ EOF
     # bw_kill_lines <script>: lines holding a kill, pkill, killall or killall5 word (comment lines
     # skipped), except the one build-user kill run through setpriv exactly as module-ci.sh writes it;
     # status 0 when there is one. An allowlist: no other shape of a line is trusted.
-    bw_kill_ok='    setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -1 2>/dev/null || true'
+    bw_kill_ok='    setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 || kill_rc=$?'
     bw_kill_lines() {
         awk -v ok="$bw_kill_ok" '/^[[:space:]]*#/ { next }
             /(^|[^A-Za-z0-9_])(kill|pkill|killall|killall5)([^A-Za-z0-9_]|$)/ && $0 != ok { print NR ":" $0; found = 1 }
@@ -1588,7 +1588,7 @@ EOF
     else bad "setpriv stub: a call other than the build-user step is recorded, not run" "$(cat "$BW/stub.log")"; fi
     printf '%s\n' 'x() {' '    # the kill below' "$bw_kill_ok" '    pkill -9 -U "$BUILD_UID"' '    setpriv --reuid=1 true && pkill -9 -U 1' \
         '    : "${X#y}"; killall5 -9' '    setpriv --reuid=1 true & pkill -9 -U 1' '    setpriv --reuid=1 true "$(pkill -9 -U 1)"' \
-        '    setpriv --reuid=1 true `killall -9 x`' '    setpriv --reuid=1 true < <(pkill -9 -U 1)' '    setpriv --reuid=1 kill -9 -1' '}' > "$BW/kills.sh"
+        '    setpriv --reuid=1 true `killall -9 x`' '    setpriv --reuid=1 true < <(pkill -9 -U 1)' '    setpriv --reuid=1 kill -9 -- -1' '}' > "$BW/kills.sh"
     # every line but the exempt one (3) and the comment (2): 4 to 11
     _want=$(awk 'NR >= 4 && NR <= 11 { print NR ":" $0 }' "$BW/kills.sh")
     if [ "$(bw_kill_lines "$BW/kills.sh")" = "$_want" ] && ! bw_kill_lines "$R/.forgejo/module-ci.sh" > /dev/null; then
@@ -1615,7 +1615,7 @@ EOF
         if [ "$1" = ok ]; then _want=0; [ -f "$_b/.ci-out/module.zip" ] && _res=zip || _res=missing
         else _want=1; grep -q "stub build failed" "$_b/out.log" && _res=stub-failure || _res=missing; fi
         if [ "$([ "$_rc" = 0 ] && echo 0 || echo 1)" = "$_want" ] && [ "$_res" != missing ] \
-            && ! grep -q "unbound variable" "$_b/out.log" && grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$_b/setpriv.log"; then
+            && ! grep -q "unbound variable" "$_b/out.log" && grep -q 'kill-requested .*--reuid=1000 .*kill -9 -- -1' "$_b/setpriv.log"; then
             ok "module-ci.sh build step $1: exit as expected, build user's processes killed"
         else
             bad "module-ci.sh build step $1 (rc=$_rc, $_res, kills: $(grep -c kill-requested "$_b/setpriv.log")): $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
@@ -1687,7 +1687,7 @@ EOF
         _got="rc=$([ "$_rc" = 0 ] && echo 0 || echo 1) victim=$(cat "$_v/file" 2>/dev/null | tr '\n' ' ')desc=$_desc"
         if [ "$4" = ok ]; then _want="rc=0 victim=victim line desc=made-up note"
         else _want="rc=1 victim=victim line desc="; grep -q '^ERROR: .* is not a ' "$_b/out.log" || _got="$_got (no refusal message)"; fi
-        grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$_b/setpriv.log" || _got="$_got (no kill recorded)"
+        grep -q 'kill-requested .*--reuid=1000 .*kill -9 -- -1' "$_b/setpriv.log" || _got="$_got (no kill recorded)"
         # a desc root wrote behind a replaced .ci-out may be empty: its existence is the write
         [ ! -e "$_v/dir/desc" ] || _got="$_got (desc written behind the link)"
         [ "$_want" = "$_got" ] || _got="$_got; log: $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
