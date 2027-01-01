@@ -1,5 +1,5 @@
-/* Host test for loader/src/common/daemon.c with ReZygiskd not running
-   (its socket path does not exist on the host). Linked with the real
+/* Host test for loader/src/common/daemon.c, with ReZygiskd not running
+   (its socket path does not exist on the host) or a stand-in daemon. Linked with the real
    loader/src/common/socket_utils.c. */
 #include <limits.h>
 #include <stdio.h>
@@ -218,8 +218,7 @@ static int huge_module_count(bool info_request) {
 }
 
 /* GetProcessFlags: ReZygiskd reads the process name into a 256-byte
-   buffer and drops the whole request for a longer one (zygiskd.c:454-460,
-   utils.c:399-403). The stand-in daemon reads what the loader sends,
+   buffer and drops the whole request for a longer one (read_string). The stand-in daemon reads what the loader sends,
    reports the name length it got through a pipe and answers flags. */
 static int process_flags_name(size_t name_len) {
   const char *dir = getenv("TEST_DIR");

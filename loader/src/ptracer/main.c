@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
     printf(
       "Available commands:\n"
       " - monitor\n"
-      " - trace <pid> [--restart]\n"
+      " - trace <pid> [--restart] [--tango]\n"
       " - ctl <start|stop|exit>\n"
       " - version: Shows the version of ReZygisk.\n"
       " - info: Shows information about the created daemon/injection.\n"

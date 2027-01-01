@@ -1,4 +1,4 @@
-/* Host test for the state.json writer of loader/src/ptracer/monitor.c.
+/* Host test for loader/src/ptracer/monitor.c.
    module.prop and state.json are redirected to $TEST_DIR; bionic-only
    names used by ptracer/utils.h get host stand-ins. */
 #include <errno.h>

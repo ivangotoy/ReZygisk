@@ -304,7 +304,7 @@ static int spawn_companion(char *restrict argv[], char *restrict name, int lib_f
 }
 
 /* INFO: Tells the monitor the root implementation and the modules ReZygiskd
-           currently serves (WebUI and module.prop description) */
+           currently serves (state.json, read by the WebUI) */
 static bool send_info(struct root_impl impl, const struct Context *context) {
   size_t info_len = sizeof(struct rzd_info_payload);
   for (size_t i = 0; i < context->len; i++) {
@@ -460,7 +460,8 @@ void zygiskd_start(char *restrict argv[]) {
         ssize_t ret = read_uint32_t(client_fd, &uid);
         ASSURE_SIZE_READ("GetProcessFlags", "uid", ret, sizeof(uid), break);
 
-        /* INFO: Only used for Magisk, as it saves process names and not UIDs. */
+        /* INFO: Used for Magisk, as it saves process names and not UIDs, and for
+                   isolated services on APatch. */
         char process[PROCESS_NAME_MAX_LEN];
         ret = read_string(client_fd, process, sizeof(process));
         if (ret == -1) {

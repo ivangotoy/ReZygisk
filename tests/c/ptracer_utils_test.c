@@ -1,4 +1,4 @@
-/* Host test for fork_dont_care() of loader/src/ptracer/utils.c. fork()
+/* Host test for fork_dont_care() and the waits of loader/src/ptracer/utils.c. fork()
    can be made to fail on its second call; the ELF and maps helpers it
    links against are not used here and get empty stand-ins. */
 #include <errno.h>
