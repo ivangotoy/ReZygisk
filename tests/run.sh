@@ -161,6 +161,10 @@ fi
 conf_floor=$(sed -n 's/^VERSION_CODE_FLOOR=//p' "$R/.forgejo/module-ci.conf")
 expect_eq "module-ci.conf: VERSION_CODE_FLOOR is above the published 736" 737 "$conf_floor"
 
+# a zip from plain make all keeps the source updateJson (only the release step rewrites it)
+expect_eq "module.prop: updateJson is the update.json a release of this repository writes" \
+  "https://git.digtvbg.com/ivangotoy/ReZygisk/raw/branch/main/.forgejo/update.json" "$(sed -n 's/^updateJson=//p' "$R/module/src/module.prop")"
+
 echo "== README dependencies"
 # The build tools the Makefile runs and the third-party modules sign.py
 # imports must be listed in README.md's Dependencies section.

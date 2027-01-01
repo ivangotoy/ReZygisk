@@ -5,5 +5,5 @@ version=${versionName}
 versionCode=${versionCode}
 author=The PerformanC Organization
 description=Standalone implementation of Zygisk.
-updateJson=https://raw.githubusercontent.com/nikakvo/ReZygisk/update/update.json
+updateJson=https://git.digtvbg.com/ivangotoy/ReZygisk/raw/branch/main/.forgejo/update.json
 managedFeatures=kernel_umount
