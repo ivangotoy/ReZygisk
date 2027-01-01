@@ -3,7 +3,8 @@
 #   sh tests/run.sh
 # Runs the real module scripts against PATH stubs inside a scratch dir under
 # $TMPDIR. Checks whose tool is missing print SKIP. With REZYGISK_REQUIRE_CC=1
-# a skipped C case fails the run.
+# a skipped C case (no compiler, tool or submodule for it) fails the run, with
+# REZYGISK_REQUIRE_NODE=1 a skipped WebUI case.
 
 R=$(cd "$(dirname "$0")/.." && pwd)
 W=$(mktemp -d "${TMPDIR:-/tmp}/rezygisk-tests.XXXXXX") || exit 1
@@ -846,7 +847,7 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook no_reopen_hook_keeps_zygisk "loader: with neither ReopenOrDetach nor ReopenFile hooked the child unloader removes the other hooks and keeps libzygisk.so mapped"
   c_test hook unmap_leaves_no_hook "loader: when the child unloader unmaps libzygisk.so no hook into it is left, with both ReopenOrDetach and ReopenFile present or only ReopenFile"
 else
-  CC_SKIPPED=$((CC_SKIPPED + 37))
+  CC_SKIPPED=$((CC_SKIPPED + 39))
   skip "loader: modules that fail to load are removed from zygiskd by their current index" "submodules not checked out (git submodule update --init)"
   skip "loader: after a removal zygiskd refused, a module asks for its own companion and module dir, not another module's" "submodules not checked out (git submodule update --init)"
   skip "loader: a module that never registers has no specialize hooks called (no stale table memory)" "submodules not checked out (git submodule update --init)"
@@ -877,6 +878,8 @@ else
   skip "loader: an API v1-v3 PLT hook commit with nothing registered succeeds, like the v4 commit" "submodules not checked out (git submodule update --init)"
   skip "loader: an fd exempted on a fork variant without fds_to_ignore does not crash the app" "submodules not checked out (git submodule update --init)"
   skip "loader: exemptFd (API v4) returns whether the fd stays open" "submodules not checked out (git submodule update --init)"
+  skip "loader: the child gets zygote's fdsan level back, and a leaked fd a FILE owns is closed without an fdsan abort" "submodules not checked out (git submodule update --init)"
+  skip "loader: a leaked fd is closed where bionic has no fdsan (before Android 10)" "submodules not checked out (git submodule update --init)"
   skip "loader: a PLT unhook that fails after PLTI freed earlier slots' names leaves no freed name to read or free again" "submodules not checked out (git submodule update --init)"
   skip "loader: an unhook of a symbol that was never hooked still lets the later hooks be removed" "submodules not checked out (git submodule update --init)"
   skip "loader: a property_get unhook that fails in zygote neither loads the modules again nor lets a child unmap libzygisk.so under that hook" "submodules not checked out (git submodule update --init)"
@@ -1876,10 +1879,14 @@ fi
 # module-ci.sh prop_get under pipefail, cut from the script and run as it runs it: the first value of
 # a key with many lines (module.prop in the zip is build-user data), not a SIGPIPE exit (status 141,
 # no error line) from a reader that quits after line 1
+if have bash; then
 PGD="$W/pipefail"; mkdir -p "$PGD"
 { printf 'id=x\nversion=v1-first\n'; awk 'BEGIN { for (i = 0; i < 40000; i++) print "version=v0-dup" }'; } > "$PGD/module.prop"
 pg_out=$(bash -c 'set -euo pipefail; eval "$(sed -n "/^prop_get() /p" "$1")"; v="$(prop_get version "$2")"; echo "v=$v"' _ "$R/.forgejo/module-ci.sh" "$PGD/module.prop" 2>&1); pg_rc=$?
 check "release: prop_get of a key on 40000 lines under pipefail: the first value, no SIGPIPE exit" [ "$pg_rc:$pg_out" = "0:v=v1-first" ]
+else
+  skip "release: prop_get of a key on 40000 lines under pipefail: the first value, no SIGPIPE exit" "no bash"
+fi
 
 echo "passed $PASSED failed $FAILED skipped $SKIPPED"
 if [ "$FAILED" -ne 0 ]; then exit 1; fi
