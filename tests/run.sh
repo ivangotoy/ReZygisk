@@ -1285,6 +1285,41 @@ else
     skip "release cleanup" "bash/python3 missing"
 fi
 
+# --- version of the zip (module-ci.sh release): the build user wrote module.prop, so its versionCode
+# and version must be those of the released commit. Real: log/die/prop_get and the statements from the
+# unzip of module.prop to VC=, cut from .forgejo/module-ci.sh; a local repository of two commits.
+if command -v bash >/dev/null 2>&1 && command -v git >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    NW="$W"/release-ver; mkdir -p "$NW/repo" "$NW/rel"
+    {
+        echo 'set -euo pipefail; RUN_NUMBER=7 VERSION_CODE_OFFSET=0; eval "${CONF:-}"'
+        sed -n '/^log() {/p; /^die() {/p; /^prop_get() {/p' "$R/.forgejo/module-ci.sh"
+        sed -n '/^unzip -p "\$REL\/module.zip" module.prop/,/^VC=/p' "$R/.forgejo/module-ci.sh"
+        echo 'echo "$VC|$VERSION"'
+    } > "$NW/ver.sh"
+    if (cd "$NW/repo" && git init -q && for _m in a b; do git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m $_m || exit 1; done) > /dev/null 2>&1; then
+        _sha=$(git -C "$NW/repo" rev-parse HEAD); _h=$(git -C "$NW/repo" rev-parse --short=7 HEAD); _h12=$(git -C "$NW/repo" rev-parse --short=12 HEAD)
+        # ver_case <name> <versionCode> <version> <want: VC|VERSION or "refused"> [conf]
+        ver_case() {
+            python3 -I -c 'import sys, zipfile
+zipfile.ZipFile(sys.argv[1], "w").writestr("module.prop", "id=x\nversion=%s\nversionCode=%s\n" % (sys.argv[2], sys.argv[3]))' "$NW/rel/module.zip" "$3" "$2"
+            got=$(cd "$NW/repo" && env REL="$NW/rel" SRC_SHA="$_sha" CONF="${5:-}" bash "$NW/ver.sh" 2> "$NW/err") || got=fails
+            [ "$got" != fails ] || ! grep -q '^ERROR: built version' "$NW/err" || got=refused
+            expect_eq "release version of the zip: $1" "$4" "$got"
+        }
+        ver_case "the commit's own is taken" 2 "v1.0.0 (2-$_h-release)" "2|v1.0.0 (2-$_h-release)-ci7"
+        ver_case "a longer short hash and a pre-release name are taken" 2 "v1.0.1-rc.1 (2-$_h12-release)" "2|v1.0.1-rc.1 (2-$_h12-release)-ci7"
+        ver_case "a versionCode that is not the number of commits is refused" 2147483647 "v1.0.0 (2-$_h-release)" refused
+        ver_case "another number in the version is refused" 2 "v1.0.0 (3-$_h-release)" refused
+        ver_case "another commit in the version is refused" 2 "v1.0.0 (2-0000000-release)" refused
+        ver_case "other text in the version is refused" 2 "v1.0.0 [x](https://evil.invalid) (2-$_h-release)" refused
+        ver_case "a prebuilt zip keeps its own" 9 "v7" "9|v7-ci7" 'prebuilt() { :; }'
+    else
+        bad "release version of the zip: fixture repository" "git commit failed, not run"
+    fi
+else
+    skip "release version of the zip" "bash/git/unzip/python3 missing"
+fi
+
 # --- versionCode (module-ci.sh release): a release is published only above the versionCode the
 # manager already has, the update.json on main and every published release. Real: log/die/api and
 # the statements from VC=$((BUILT_VC .. to the floor check, cut from .forgejo/module-ci.sh; stubbed:
@@ -1702,12 +1737,13 @@ EOF
     # owned: a link it leaves there (or .ci-out replaced by a link) must not turn them into root's read
     # or write of a file elsewhere. build() plants the link to a victim outside the work tree; the
     # step must fail, leave the victim as it was and copy none of it into desc.
-    # out_case <id> <name> <statements run by build() after it wrote module.zip> <ok|refused>
+    # upstream-desc is the source note of prebuilt(): one that build() leaves is not read
+    # out_case <id> <name> <statements run after module.zip was written> <ok|refused|unread> [build]
     out_case() {
         _b="$BW/out-$1"; _v="$BW/victim-$1"; mkdir -p "$_b/.forgejo" "$_v"
         printf 'victim line\n' > "$_v/file"
         cp "$R/.forgejo/module-ci.sh" "$_b/.forgejo/"
-        printf 'V="%s"\nbuild() { echo zip > "$OUT/module.zip"; %s; }\n' "$_v" "$3" > "$_b/.forgejo/module-ci.conf"
+        printf 'V="%s"\n%s() { echo zip > "$OUT/module.zip"; %s; }\n' "$_v" "${5:-prebuilt}" "$3" > "$_b/.forgejo/module-ci.conf"
         (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
         bw_log "$_b/setpriv.log"
         if [ "$(PATH="$BW/bin:$PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
@@ -1721,6 +1757,7 @@ EOF
         _desc=$( { [ -L "$_b/.ci-out" ] || [ -L "$_b/.ci-out/desc" ] || [ "$_b/.ci-out/desc" -ef "$_v/file" ] || cat "$_b/.ci-out/desc"; cat "$_v/dir/desc"; } 2>/dev/null)
         _got="rc=$([ "$_rc" = 0 ] && echo 0 || echo 1) victim=$(cat "$_v/file" 2>/dev/null | tr '\n' ' ')desc=$_desc"
         if [ "$4" = ok ]; then _want="rc=0 victim=victim line desc=made-up note"
+        elif [ "$4" = unread ]; then _want="rc=0 victim=victim line desc="
         else _want="rc=1 victim=victim line desc="; grep -q '^ERROR: .* is not a ' "$_b/out.log" || _got="$_got (no refusal message)"; fi
         grep -q 'kill-requested .*--reuid=1000 .*kill -9 -- -1' "$_b/setpriv.log" || _got="$_got (no kill recorded)"
         # a desc root wrote behind a replaced .ci-out may be empty: its existence is the write
@@ -1729,6 +1766,7 @@ EOF
         expect_eq "module-ci.sh build step results: $2" "$_want" "$_got"
     }
     out_case plain "a regular upstream-desc is used" 'echo "made-up note" > "$OUT/upstream-desc"' ok
+    out_case forged "an upstream-desc that build() left is not read" 'echo "made-up note" > "$OUT/upstream-desc"' unread build
     out_case desclink "desc left as a symlink: refused, nothing written through it" 'ln -s "$V/file" "$OUT/desc"' refused
     out_case updesclink "upstream-desc left as a symlink: refused, nothing read through it" 'ln -s "$V/file" "$OUT/upstream-desc"' refused
     out_case outlink ".ci-out replaced by a symlink: refused, nothing written through it" 'mv "$OUT" "$V/dir" && ln -s "$V/dir" "$OUT"' refused
