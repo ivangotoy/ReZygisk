@@ -146,8 +146,10 @@ bool apatch_uid_granted_root(uid_t uid) {
   struct packages_config config;
   if (!_apatch_get_package_config(&config)) return false;
 
+  /* INFO: APatch has one row for each full UID: root of the same app of another
+             user does not count */
   for (size_t i = 0; i < config.size; i++) {
-    if (config.configs[i].uid != APP_ID(uid)) continue;
+    if (config.configs[i].uid != uid) continue;
 
     /* INFO: This allow us to copy the information to avoid use-after-free */
     bool root_granted = config.configs[i].root_granted;
@@ -166,11 +168,15 @@ bool apatch_uid_should_umount(uid_t uid, const char *const process) {
   struct packages_config config;
   if (!_apatch_get_package_config(&config)) return false;
 
-  for (size_t i = 0; i < config.size; i++) {
-    if (config.configs[i].uid != APP_ID(uid)) continue;
+  /* INFO: The row of the app's own user first. APatch's manager does not list the
+             apps of every user: without a row, the choice made for user 0 holds */
+  const uid_t row_uids[] = { uid, APP_ID(uid) };
+  for (size_t i = 0; i < 2 * config.size; i++) {
+    const struct package_config *row = &config.configs[i % config.size];
+    if (row->uid != row_uids[i / config.size]) continue;
 
     /* INFO: This allow us to copy the information to avoid use-after-free */
-    bool umount_needed = config.configs[i].umount_needed;
+    bool umount_needed = row->umount_needed;
 
     _apatch_free_package_config(&config);
 

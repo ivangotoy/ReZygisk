@@ -65,6 +65,41 @@ static int apatch_isolated_prefix(void) {
   return bad;
 }
 
+/* APatch keeps one row per full uid (user * 100000 + app id): a row of the app's own user counts
+   first. Without one, the umount choice of user 0 holds for the other users, root does not */
+static int apatch_other_user(void) {
+  const char *dir = getenv("TEST_DIR");
+  if (dir == NULL) return 2;
+  mkdir(dir, 0700);
+  char path[PATH_MAX];
+  snprintf(path, sizeof(path), "%s/package_config", dir);
+  FILE *f = fopen(path, "w");
+  if (f == NULL) return 2;
+  fputs("pkg,exclude,allow,uid,to_uid,sctx\n"
+        "com.example.a,0,1,10123,0,x\ncom.example.a,1,0,1010123,0,x\n"
+        "com.example.b,1,0,10200,0,x\n"
+        "com.example.c,0,1,1010300,0,x\n", f);
+  fclose(f);
+
+  struct { uid_t uid; bool umount, root; } cases[] = {
+    { 10123, false, true }, { 1010123, true, false },
+    { 10200, true, false }, { 1010200, true, false },
+    { 1110123, false, false },
+    { 10300, false, false }, { 1010300, false, true },
+  };
+  int bad = 0;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    bool umount = apatch_uid_should_umount(cases[i].uid, "com.example.x");
+    bool root = apatch_uid_granted_root(cases[i].uid);
+    if (umount == cases[i].umount && root == cases[i].root) continue;
+
+    printf("uid %u: umount %d root %d, expected %d %d\n", cases[i].uid, umount, root, cases[i].umount, cases[i].root);
+    bad = 1;
+  }
+
+  return bad;
+}
+
 /* canned output: <text>, a NUL, then <after> at byte offset <after_at>
    (bytes past the string model whatever the stack buffer held) */
 static const char *out_text = "";
@@ -183,6 +218,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (strcmp(argv[1], "apatch_isolated_prefix") == 0) return apatch_isolated_prefix();
+  if (strcmp(argv[1], "apatch_other_user") == 0) return apatch_other_user();
   if (strcmp(argv[1], "magisk_short_output") == 0) return magisk_manager_pkg("abc", "com.example.stale", 6, "com.topjohnwu.magisk");
 
   return 2;
