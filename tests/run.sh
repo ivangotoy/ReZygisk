@@ -1436,9 +1436,10 @@ fi
 # so the root manager shows the changes since the previous release; a "not listed" list still gives
 # a markdown file and a valid update.json; without CHANGES_FILE the CHANGELOG_PATH link is kept.
 # Real: load_conf() with .forgejo/module-ci.conf, log/die/api, change_list(), the CHANGELOG_URL
-# block, the CHANGES= line and the update.json commit step up to its push, cut from
+# block, the CHANGES= line and the update.json commit step with its push, cut from
 # .forgejo/module-ci.sh; stubbed: curl (a fake forge serving one release list page), git_auth (plain
-# git), origin (a local bare repository).
+# git; with RACE set a foreign commit lands on main right before the first push, or before each),
+# sleep, origin (a local bare repository).
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
     LW="$W"/release-changelog; rm -rf "$LW"; mkdir -p "$LW/bin"
     {
@@ -1448,13 +1449,22 @@ if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && comm
         echo 'load_conf "$CONF"'
         echo 'VERSION="v9 (900-0123abc-release)-ci7" VC=900 ZIP_URL=https://forge.invalid/example/mod/releases/download/v9/mod-v9.zip'
         echo 'AUTH_DIR=$(mktemp -d) AUTH_H=$AUTH_DIR/header; : > "$AUTH_H"'
-        echo 'git_auth() { git "$@"; }'
+        cat <<'EOF'
+sleep() { :; }
+git_auth() {
+    if [ "$1" = push ] && { [ "${RACE:-}" = each ] || { [ "${RACE:-}" = once ] && [ ! -e .git/raced ]; }; }; then
+        : > .git/raced
+        git --git-dir="$ORIGIN" update-ref refs/heads/main "$(git --git-dir="$ORIGIN" commit-tree 'main^{tree}' -p main -m foreign)"
+    fi
+    git "$@"
+}
+EOF
         sed -n '/^log() {/p; /^die() {/p; /^api() {/,/^}/p' "$R/.forgejo/module-ci.sh"
         sed -n '/^CHANGES_MAX=/p; /^change_list() {/,/^}/p' "$R/.forgejo/module-ci.sh"
         echo 'SRC_SHA=$(git rev-parse HEAD)'
         sed -n '/^CHANGELOG_URL=""/,/^fi/p' "$R/.forgejo/module-ci.sh"
         sed -n '/^CHANGES=/p' "$R/.forgejo/module-ci.sh"
-        sed -n '/^# update.json (and the fork-owned module.prop) in main/,/^git_auth push/p' "$R/.forgejo/module-ci.sh"
+        sed -n '/^# update.json (and the fork-owned module.prop) in main/,/^got=""/p' "$R/.forgejo/module-ci.sh"
     } > "$LW/changelog.sh"
     cat > "$LW/bin/curl" <<EOF
 #!/bin/sh
@@ -1480,11 +1490,13 @@ EOF
             rm -rf "$LW/repo" "$LW/check"
             git -C "$LW/origin.git" update-ref refs/heads/main "$LSEED"
             if ! git clone -q -b main "$LW/origin.git" "$LW/repo" > /dev/null 2>&1; then bad "release changelog: $1" "fixture: clone failed, not run"; return; fi
-            if ! (cd "$LW/repo" && env -u CHANGES_FILE PATH="$LW/bin:$PATH" TMPDIR="$LW" CONF="${CASE_CONF:-$R/.forgejo/module-ci.conf}" ${LIST:+LIST=$LIST} \
+            if ! (cd "$LW/repo" && env -u CHANGES_FILE PATH="$LW/bin:$PATH" TMPDIR="$LW" CONF="${CASE_CONF:-$R/.forgejo/module-ci.conf}" ${LIST:+LIST=$LIST} ORIGIN="$LW/origin.git" RACE="${RACE:-}" \
                 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
                 bash "$LW/changelog.sh") > "$LW/out" 2>&1; then
+                if [ "${RACE:-}" = each ] && grep -qx 'ERROR: push of update.json failed' "$LW/out"; then ok "release changelog: $1"; return; fi
                 bad "release changelog: $1" "the release stopped: $(tail -n 3 "$LW/out")"; return
             fi
+            if [ "${RACE:-}" = each ]; then bad "release changelog: $1" "the release went on: $(tail -n 3 "$LW/out")"; return; fi
             if ! git clone -q -b main "$LW/origin.git" "$LW/check" > /dev/null 2>&1; then bad "release changelog: $1" "fixture: pushed main not readable"; return; fi
             files=$(git -C "$LW/check" show --name-only --format= HEAD | LC_ALL=C sort | tr '\n' ' ')
             got=$(python3 -I -c '
@@ -1505,12 +1517,16 @@ if want:
     if files.split() != [".forgejo/changelog.md", ".forgejo/update.json"]: problems.append("the release commit holds: %s" % files)
 elif os.path.exists(f): problems.append("a changelog.md was committed without CHANGES_FILE")
 print("\n".join(problems))' "$LW/check" "$2" "$3" "$files")
+            if [ "${RACE:-}" = once ] && [ "$(git -C "$LW/check" log --format=%s | sed -n 2p)" != foreign ]; then got="$got the commit that landed on main in between is not below the release's"; fi
             if [ -z "$got" ]; then ok "release changelog: $1"; else bad "release changelog: $1" "$got"; fi
         }
         changelog_case "update.json links the change list file committed with it, holding the changes since the previous release" \
             "Changes since v-prev:\\n\`\`\`\\n- feat: an example change\\n\`\`\`" "https://forge.invalid/example/mod/raw/branch/main/.forgejo/changelog.md"
         LIST=fail; changelog_case "unreadable release list: the file says not listed, update.json stays valid" \
             "Changes: not listed (the release list could not be read)" "https://forge.invalid/example/mod/raw/branch/main/.forgejo/changelog.md"; LIST=
+        RACE=once; changelog_case "a commit that lands on main before the push is kept, and update.json and the change list file are committed on top of it" \
+            "Changes since v-prev:\\n\`\`\`\\n- feat: an example change\\n\`\`\`" "https://forge.invalid/example/mod/raw/branch/main/.forgejo/changelog.md"
+        RACE=each; changelog_case "main moves before every push: the release stops with an error" "" ""; RACE=
         if grep -q CHANGES_FILE "$LW/old.conf" || ! grep -qx 'CHANGELOG_PATH=README.md' "$LW/old.conf"; then
             bad "release changelog: without CHANGES_FILE" "fixture: module-ci.conf has no CHANGES_FILE line to replace, not run"
         else

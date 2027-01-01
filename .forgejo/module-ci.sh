@@ -394,33 +394,42 @@ for i in 1 2 3 4 5; do curl -fsSL --connect-timeout 30 --max-time 600 -o "$REL/a
 [ "$(sha "$REL/anon.zip")" = "$ZIP_SHA" ] || die "anonymous download of $ZIP_URL differs"
 log "published $TAG"
 
-# update.json (and the fork-owned module.prop) in main
-git_auth fetch -q origin main
-git checkout -q -B main FETCH_HEAD
-mkdir -p "$(dirname "$UPDATE_JSON_PATH")"
-python3 -I - "$UPDATE_JSON_PATH" "$VERSION" "$VC" "$ZIP_URL" "$CHANGELOG_URL" <<'PY'
+# update.json (and the fork-owned module.prop) in main. A commit that lands on main between the fetch and
+# the push makes the push refused: fetch again and redo the commit on the new tip, up to five times
+pushed=0
+for attempt in 1 2 3 4 5; do
+    [ "$attempt" = 1 ] || sleep 5
+    git_auth fetch -q origin main || { log "fetch of main for update.json failed (attempt $attempt of 5)"; continue; }
+    git checkout -q -B main FETCH_HEAD
+    mkdir -p "$(dirname "$UPDATE_JSON_PATH")"
+    python3 -I - "$UPDATE_JSON_PATH" "$VERSION" "$VC" "$ZIP_URL" "$CHANGELOG_URL" <<'PY'
 import json, sys
 path, version, vc, zip_url, changelog = sys.argv[1:]
 with open(path, "w") as f:
     f.write(json.dumps({"version": version, "versionCode": int(vc), "zipUrl": zip_url, "changelog": changelog}, indent=2) + "\n")
 PY
-git add -- "$UPDATE_JSON_PATH"
-if [ -n "$CHANGES_FILE" ]; then
-    mkdir -p "$(dirname "$CHANGES_FILE")"
-    printf '# %s %s\n\n%s\n' "$ZIP_PREFIX" "$VERSION" "$CHANGES" > "$CHANGES_FILE"
-    git add -- "$CHANGES_FILE"
-fi
-if declare -F release_files >/dev/null; then
-    RELEASE_FILES="" ZIP_SIZE="$(stat -c %s "$ZIP")"
-    release_files
-    for f in $RELEASE_FILES; do git add -- "$f"; done
-fi
-if [ -n "$SYNC_ROOT_PROP" ]; then
-    sed -i -E "s|^version=.*|version=$(sedq "$VERSION")|; s|^versionCode=.*|versionCode=$VC|; s|^updateJson=.*|updateJson=$(sedq "$UPDATE_URL")|" "$SYNC_ROOT_PROP"
-    git add -- "$SYNC_ROOT_PROP"
-fi
-git commit -q -m "update.json: $VERSION (versionCode $VC)"
-git_auth push -q origin HEAD:refs/heads/main || die "push of update.json failed"
+    git add -- "$UPDATE_JSON_PATH"
+    if [ -n "$CHANGES_FILE" ]; then
+        mkdir -p "$(dirname "$CHANGES_FILE")"
+        printf '# %s %s\n\n%s\n' "$ZIP_PREFIX" "$VERSION" "$CHANGES" > "$CHANGES_FILE"
+        git add -- "$CHANGES_FILE"
+    fi
+    if declare -F release_files >/dev/null; then
+        RELEASE_FILES="" ZIP_SIZE="$(stat -c %s "$ZIP")"
+        release_files
+        for f in $RELEASE_FILES; do git add -- "$f"; done
+    fi
+    if [ -n "$SYNC_ROOT_PROP" ]; then
+        sed -i -E "s|^version=.*|version=$(sedq "$VERSION")|; s|^versionCode=.*|versionCode=$VC|; s|^updateJson=.*|updateJson=$(sedq "$UPDATE_URL")|" "$SYNC_ROOT_PROP"
+        git add -- "$SYNC_ROOT_PROP"
+    fi
+    # an earlier push whose reply was lost may have landed: main then holds these files already
+    if git diff --cached --quiet; then pushed=1; break; fi
+    git commit -q -m "update.json: $VERSION (versionCode $VC)"
+    if git_auth push -q origin HEAD:refs/heads/main; then pushed=1; break; fi
+    log "push of update.json refused (attempt $attempt of 5)"
+done
+[ "$pushed" = 1 ] || die "push of update.json failed"
 got=""
 for i in 1 2 3 4 5; do
     got="$(curl -fsS --connect-timeout 30 --max-time 600 "$UPDATE_URL" | jget versionCode || true)"
