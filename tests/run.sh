@@ -1598,7 +1598,8 @@ else
 all="$*"
 while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
 [ "$1" = bash ] && [ "${3:-}" = build-user ] && exec "$@"
-case " $all " in *" kill "*) echo "kill-requested $all" ;; *) echo "not-run $all" ;; esac >> "$SETPRIV_LOG"
+case " $all " in *" kill "*) echo "kill-requested $all" ;; *) echo "not-run $all" ;; esac >> "${0%/*}/log"
+env | sed -n 's/^\([^=]*TOKEN[^=]*\)=.*/token-seen \1/p' >> "${0%/*}/log"
 exit 0
 EOF
     printf '#!/bin/sh\nexit 0\n' > "$BW/bin/chown"
@@ -1606,14 +1607,16 @@ EOF
     # bw_kill_lines <script>: lines holding a kill, pkill, killall or killall5 word (comment lines
     # skipped), except the one build-user kill run through setpriv exactly as module-ci.sh writes it;
     # status 0 when there is one. An allowlist: no other shape of a line is trusted.
-    bw_kill_ok='    setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 || kill_rc=$?'
+    bw_kill_ok='    env -i PATH="$PATH" setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 || kill_rc=$?'
     bw_kill_lines() {
         awk -v ok="$bw_kill_ok" '/^[[:space:]]*#/ { next }
             /(^|[^A-Za-z0-9_])(kill|pkill|killall|killall5)([^A-Za-z0-9_]|$)/ && $0 != ok { print NR ":" $0; found = 1 }
             END { exit !found }' "$1"
     }
-    : > "$BW/stub.log"
-    SETPRIV_LOG="$BW/stub.log" "$BW/bin/setpriv" --reuid=1000 --regid=1000 --clear-groups touch "$BW/marker"
+    # bw_log <file>: where the setpriv stub writes, by a link beside it (the kill gets no environment)
+    bw_log() { : > "$1"; ln -sfn "$1" "$BW/bin/log"; }
+    bw_log "$BW/stub.log"
+    "$BW/bin/setpriv" --reuid=1000 --regid=1000 --clear-groups touch "$BW/marker"
     if [ ! -e "$BW/marker" ] && grep -q "^not-run .*touch" "$BW/stub.log"; then
         ok "setpriv stub: a call other than the build-user step is recorded, not run"
     else bad "setpriv stub: a call other than the build-user step is recorded, not run" "$(cat "$BW/stub.log")"; fi
@@ -1635,13 +1638,13 @@ EOF
             printf 'build() { echo "stub build failed" >&2; return 1; }\n' > "$_b/.forgejo/module-ci.conf"
         fi
         (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
-        : > "$_b/setpriv.log"
+        bw_log "$_b/setpriv.log"
         if [ "$(PATH="$BW/bin:$PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
             bad "build step $1: setpriv stub not first on PATH, not run"; return
         fi
         if _k=$(bw_kill_lines "$_b/.forgejo/module-ci.sh"); then bad "build step $1: kill outside setpriv, not run" "$_k"; return; fi
         _rc=0
-        (cd "$_b" && env PATH="$BW/bin:$PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid \
+        (cd "$_b" && env PATH="$BW/bin:$PATH" SERVER_URL=https://forge.invalid \
             REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
         if [ "$1" = ok ]; then _want=0; [ -f "$_b/.ci-out/module.zip" ] && _res=zip || _res=missing
         else _want=1; grep -q "stub build failed" "$_b/out.log" && _res=stub-failure || _res=missing; fi
@@ -1675,13 +1678,13 @@ EOF
         if [ -z "$_tip" ] || [ "$_fx" != "$_base" ] || { [ "$1" = ahead ] && [ "$_tip" = "$_base" ]; }; then
             bad "build step upstream $2: fixture setup failed, not run"; return
         fi
-        : > "$_b/setpriv.log"
+        bw_log "$_b/setpriv.log"
         if [ "$(PATH="$BW/bin:$PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
             bad "build step upstream $2: setpriv stub not first on PATH, not run"; return
         fi
         if _k=$(bw_kill_lines "$_b/.forgejo/module-ci.sh"); then bad "build step upstream $2: kill outside setpriv, not run" "$_k"; return; fi
         _rc=0
-        (cd "$_b" && env PATH="$BW/bin:$PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid \
+        (cd "$_b" && env PATH="$BW/bin:$PATH" SERVER_URL=https://forge.invalid \
             REPOSITORY=owner/repo BASE_SHA="$_base" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
         _got="rc=$([ "$_rc" = 0 ] && echo 0 || echo 1) zip=$([ -f "$_b/.ci-out/module.zip" ] && echo yes || echo no) head=$([ "$(git -C "$_b" rev-parse HEAD)" = "$_base" ] && echo base || echo moved)"
         if [ "$1" = ahead ]; then
@@ -1705,13 +1708,13 @@ EOF
         cp "$R/.forgejo/module-ci.sh" "$_b/.forgejo/"
         printf 'V="%s"\nbuild() { echo zip > "$OUT/module.zip"; %s; }\n' "$_v" "$3" > "$_b/.forgejo/module-ci.conf"
         (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
-        : > "$_b/setpriv.log"
+        bw_log "$_b/setpriv.log"
         if [ "$(PATH="$BW/bin:$PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
             bad "build step results $2: setpriv stub not first on PATH, not run"; return
         fi
         if _k=$(bw_kill_lines "$_b/.forgejo/module-ci.sh"); then bad "build step results $2: kill outside setpriv, not run" "$_k"; return; fi
         _rc=0
-        (cd "$_b" && env -u WORK -u OUT -u BUILD_UID PATH="$BW/bin:$PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid \
+        (cd "$_b" && env -u WORK -u OUT -u BUILD_UID PATH="$BW/bin:$PATH" SERVER_URL=https://forge.invalid \
             REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
         # what root wrote as desc, never read through a link (the victim is checked on its own)
         _desc=$( { [ -L "$_b/.ci-out" ] || [ -L "$_b/.ci-out/desc" ] || [ "$_b/.ci-out/desc" -ef "$_v/file" ] || cat "$_b/.ci-out/desc"; cat "$_v/dir/desc"; } 2>/dev/null)
@@ -1730,6 +1733,49 @@ EOF
     out_case outlink ".ci-out replaced by a symlink: refused, nothing written through it" 'mv "$OUT" "$V/dir" && ln -s "$V/dir" "$OUT"' refused
     out_case deschard "desc left as a hard link: refused, nothing written through it" 'ln "$V/file" "$OUT/desc"' refused
     out_case updeschard "upstream-desc left as a hard link: refused, nothing read through it" 'ln "$V/file" "$OUT/upstream-desc"' refused
+
+    # The runner gives the Release step, which has the release token, what the command files of the
+    # Build step hold (forgejo-runner 13.3.0, act/runner/step.go: mode 0666 in one folder). The build
+    # user must not reach them, a changed one stops the step, and the kill that runs as the build
+    # user carries none of the step's tokens.
+    # cmd_case <id> <name> <statements run by build()> <done|text of the error> [setup statements]
+    cmd_case() {
+        _b="$BW/cmd-$1"; _act="$BW/act-$1"; mkdir -p "$_b/.forgejo" "$_act"; chmod 755 "$_act"
+        for _f in env path output state summary; do : > "$_act/$_f"; chmod 666 "$_act/$_f"; done
+        cp "$R/.forgejo/module-ci.sh" "$_b/.forgejo/"
+        printf 'ACT="%s"\nbuild() { echo zip > "$OUT/module.zip"; stat -c "%%a" "$ACT"/* > "$OUT/modes"; %s; }\n' "$_act" "$3" > "$_b/.forgejo/module-ci.conf"
+        (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
+        bw_log "$_b/setpriv.log"
+        if [ "$(PATH="$BW/bin:$PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
+            bad "command files $2: setpriv stub not first on PATH, not run"; return
+        fi
+        if _k=$(bw_kill_lines "$_b/.forgejo/module-ci.sh"); then bad "command files $2: kill outside setpriv, not run" "$_k"; return; fi
+        _rc=0
+        (cd "$_b"; export GITHUB_ACTIONS=true GITHUB_ENV="$_act/env" GITHUB_PATH="$_act/path" GITHUB_OUTPUT="$_act/output" \
+            GITHUB_STATE="$_act/state" GITHUB_STEP_SUMMARY="$_act/summary" FORGEJO_TOKEN=made-up GITHUB_TOKEN=made-up
+         eval "${5:-:}"
+         env PATH="$BW/bin:$PATH" SERVER_URL=https://forge.invalid REPOSITORY=owner/repo \
+            BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
+        if [ "$4" = done ]; then
+            _want="rc=0 modes=600 600 600 600 600 "
+            _got="rc=$_rc modes=$(tr '\n' ' ' < "$_b/.ci-out/modes")"
+            grep -q '^kill-requested ' "$_b/setpriv.log" || _got="$_got (no kill recorded)"
+            ! grep -q '^token-seen ' "$_b/setpriv.log" || _got="$_got (tokens in the environment of the kill)"
+        else
+            _want="rc=1 error desc=no"
+            _got="rc=$_rc $(grep '^ERROR: ' "$_b/out.log" | grep -qF -e "$4" && echo error || echo no-error) desc=$([ -e "$_b/.ci-out/desc" ] && echo yes || echo no)"
+        fi
+        [ "$_want" = "$_got" ] || _got="$_got; log: $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
+        expect_eq "module-ci.sh build step command files: $2" "$_want" "$_got"
+    }
+    cmd_case plain "closed to the build user, and no token in the kill's environment" : done
+    for _f in env path output state summary; do
+        cmd_case "add-$_f" "a line added to $_f stops the step" "echo BASH_ENV=/evil >> \"\$ACT/$_f\"" "command files were changed"
+    done
+    cmd_case swap "another file in the place of env stops the step" 'cp "$ACT/env" "$ACT/n"; chmod 600 "$ACT/n"; mv "$ACT/n" "$ACT/env"' "command files were changed"
+    cmd_case folder "a folder others can write in stops the step" : "others can write in the folder" 'chmod 777 "$_act"'
+    cmd_case link "a link stops the step" : "is not a regular file of this user" 'mv "$_act/env" "$_act/real"; ln -s real "$_act/env"'
+    cmd_case none "a runner that names no files stops the step" : "the runner names no GITHUB_ENV" 'unset GITHUB_ENV GITHUB_PATH'
 fi
 
 # the job builds the dispatched commit even when main has moved since: the steps whose run text
