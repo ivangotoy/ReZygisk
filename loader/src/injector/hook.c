@@ -1144,6 +1144,16 @@ static int sigmask(int how, int signum) {
 
 static bool load_modules_only(void);
 
+/* INFO: With fdsan on, bionic's close() aborts on a fd that a FILE, DIR or unique_fd owns, so
+           a leaked fd is closed with its owner's tag. Before Android 10 there is no fdsan. */
+static void close_leaked_fd(int fd) {
+  uint64_t (*android_fdsan_get_owner_tag)(int) = (uint64_t (*)(int))dlsym(RTLD_DEFAULT, "android_fdsan_get_owner_tag");
+  int (*android_fdsan_close_with_tag)(int, uint64_t) = (int (*)(int, uint64_t))dlsym(RTLD_DEFAULT, "android_fdsan_close_with_tag");
+
+  if (android_fdsan_get_owner_tag && android_fdsan_close_with_tag) android_fdsan_close_with_tag(fd, android_fdsan_get_owner_tag(fd));
+  else close(fd);
+}
+
 static void rz_fork_pre(struct zygisk_context *ctx) {
   int (*android_fdsan_get_error_level)(void) = dlsym(RTLD_DEFAULT, "android_fdsan_get_error_level");
   int fdsan_level = android_fdsan_get_error_level ? android_fdsan_get_error_level() : -1;
@@ -1192,7 +1202,7 @@ static void rz_fork_pre(struct zygisk_context *ctx) {
     if (fd == -1) continue;
 
     if (fd >= MAX_FD_SIZE) {
-      close(fd);
+      close_leaked_fd(fd);
 
       continue;
     }
@@ -1268,7 +1278,7 @@ static void rz_sanitize_fds(struct zygisk_context *ctx) {
     int fd = parse_int(entry->d_name);
     if (fd < 0 || fd >= MAX_FD_SIZE || fd == dfd || ctx->allowed_fds[fd]) continue;
 
-    close(fd);
+    close_leaked_fd(fd);
 
     LOGW("Closed leaked fd: %d", fd);
   }

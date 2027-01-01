@@ -3,6 +3,7 @@
    loader, PLT hook library and daemon calls are stand-ins, and
    pthread_mutex_lock can run another registration first, the way a
    second thread could between the capacity check and the lock. */
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -45,13 +46,53 @@ static void *t_mremap(void *old, size_t old_len, size_t new_len, int flags, void
 #define mmap(a, l, p, f, fd, o) t_mmap(a, l, p, f, fd, o)
 #define mremap(o, ol, nl, f, n) t_mremap(o, ol, nl, f, n)
 
+/* fdsan: with has_fdsan set dlsym finds bionic's four functions, and close() of a fd another
+   owner tagged ends the test while the level is fatal (3), like bionic's fdsan.cpp */
+static bool has_fdsan = false;
+static int fdsan_level = 3;
+static uint64_t fdsan_tags[1024];
+static void *t_dlsym(void *handle, const char *name);
+static int t_close(int fd);
+#define dlsym(h, n) t_dlsym(h, n)
+#define close(fd) t_close(fd)
+
 #include "../../loader/src/injector/hook.c"
 
+#undef dlsym
+#undef close
 #undef pthread_mutex_lock
 #undef malloc
 #undef realloc
 #undef mmap
 #undef mremap
+
+static int t_fdsan_get_error_level(void) { return fdsan_level; }
+static int t_fdsan_set_error_level(int level) { int old = fdsan_level; fdsan_level = level; return old; }
+static uint64_t t_fdsan_get_owner_tag(int fd) { return fdsan_tags[fd]; }
+static int t_fdsan_close_with_tag(int fd, uint64_t tag) {
+  if (fdsan_tags[fd] == tag) fdsan_tags[fd] = 0;
+  else if (fdsan_level == 3) {
+    printf("fdsan abort: fd %d closed with tag %#llx, owned by %#llx\n", fd, (unsigned long long)tag, (unsigned long long)fdsan_tags[fd]);
+    fflush(stdout);
+
+    _exit(1);
+  }
+
+  return close(fd);
+}
+
+static int t_close(int fd) { return has_fdsan ? t_fdsan_close_with_tag(fd, 0) : close(fd); }
+
+static void *t_dlsym(void *handle, const char *name) {
+  if (has_fdsan) {
+    if (strcmp(name, "android_fdsan_get_error_level") == 0) return (void *)t_fdsan_get_error_level;
+    if (strcmp(name, "android_fdsan_set_error_level") == 0) return (void *)t_fdsan_set_error_level;
+    if (strcmp(name, "android_fdsan_get_owner_tag") == 0) return (void *)t_fdsan_get_owner_tag;
+    if (strcmp(name, "android_fdsan_close_with_tag") == 0) return (void *)t_fdsan_close_with_tag;
+  }
+
+  return dlsym(handle, name);
+}
 
 static void *t_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
   if (no_hinted_mmap && addr && !(flags & MAP_FIXED)) {
@@ -1260,6 +1301,37 @@ static int test_exempt_fd_without_fds_to_ignore(void) {
   return 1;
 }
 
+/* bionic's fork() in the child: fdsan is off */
+static int t_fork_as_child(void) { fdsan_level = 0; return 0; }
+
+/* a module left two fds open before specialization, one owned by a FILE: both are closed, an fd
+   zygote had stays open. With fdsan the child has zygote's level back and nothing aborts */
+static int leaked_fd_case(bool fdsan) {
+  static struct zygisk_context ctx;
+  memset(&ctx, 0, sizeof(ctx));
+  ctx.pid = -1;
+  g_ctx = &ctx;
+  old_fork = t_fork_as_child;
+  has_fdsan = fdsan;
+
+  int kept = open("/dev/null", O_RDONLY);
+  rz_fork_pre(&ctx);
+  int plain = open("/dev/null", O_RDONLY), owned = open("/dev/null", O_RDONLY);
+  if (ctx.pid != 0 || kept == -1 || plain == -1 || owned == -1 || owned >= 1024) return 2;
+  if (fdsan) fdsan_tags[owned] = 0x0100000000001234;
+
+  rz_sanitize_fds(&ctx);
+
+  bool kept_open = fcntl(kept, F_GETFD) != -1, plain_open = fcntl(plain, F_GETFD) != -1, owned_open = fcntl(owned, F_GETFD) != -1;
+  int want_level = fdsan ? 3 : 0;
+  if (kept_open && !plain_open && !owned_open && fdsan_tags[owned] == 0 && fdsan_level == want_level) return 0;
+
+  printf("open: zygote's %d, leaked %d, leaked and owned %d (tag %#llx), fdsan level %d (expected %d)\n", (int)kept_open, (int)plain_open,
+         (int)owned_open, (unsigned long long)fdsan_tags[owned], fdsan_level, want_level);
+
+  return 1;
+}
+
 /* exemptFd (API v4) answers whether the fd stays open */
 static int test_exempt_fd_result(void) {
   static struct zygisk_context ctx;
@@ -1610,6 +1682,8 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "plt_commit_nothing_registered") == 0) return test_plt_commit_nothing_registered();
   if (strcmp(argv[1], "exempt_fd_without_fds_to_ignore") == 0) return test_exempt_fd_without_fds_to_ignore();
   if (strcmp(argv[1], "exempt_fd_result") == 0) return test_exempt_fd_result();
+  if (strcmp(argv[1], "leaked_fd_closed_as_owner") == 0) return leaked_fd_case(true);
+  if (strcmp(argv[1], "leaked_fd_closed_without_fdsan") == 0) return leaked_fd_case(false);
   if (strcmp(argv[1], "failed_unhook_frees_names_once") == 0) return test_failed_unhook_frees_names_once();
   if (strcmp(argv[1], "unmatched_unhook_keeps_unhooking") == 0) return test_unmatched_unhook_keeps_unhooking();
   if (strcmp(argv[1], "property_get_unhook_fails") == 0) return test_property_get_unhook_fails();

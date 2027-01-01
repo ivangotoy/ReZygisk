@@ -832,6 +832,8 @@ if [ -f "$R/loader/src/external/csoloader/include/csoloader.h" ] && [ -f "$R/loa
   c_test hook plt_commit_nothing_registered "loader: an API v1-v3 PLT hook commit with nothing registered succeeds, like the v4 commit"
   c_test hook exempt_fd_without_fds_to_ignore "loader: an fd exempted on a fork variant without fds_to_ignore does not crash the app"
   c_test hook exempt_fd_result "loader: exemptFd (API v4) returns whether the fd stays open"
+  c_test hook leaked_fd_closed_as_owner "loader: the child gets zygote's fdsan level back, and a leaked fd a FILE owns is closed without an fdsan abort"
+  c_test hook leaked_fd_closed_without_fdsan "loader: a leaked fd is closed where bionic has no fdsan (before Android 10)"
   c_test hook failed_unhook_frees_names_once "loader: a PLT unhook that fails after PLTI freed earlier slots' names leaves no freed name to read or free again"
   c_test hook unmatched_unhook_keeps_unhooking "loader: an unhook of a symbol that was never hooked still lets the later hooks be removed"
   c_test hook property_get_unhook_fails "loader: a property_get unhook that fails in zygote neither loads the modules again nor lets a child unmap libzygisk.so under that hook"
