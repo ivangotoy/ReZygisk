@@ -536,6 +536,7 @@ static bool ensure_daemon_created(bool is_64bit) {
                                                                       \
       tracing_state = STOPPING;                                       \
       monitor_stop_reason = "Zygote crashed";                         \
+      update_status(NULL);                                            \
       ptrace(PTRACE_INTERRUPT, 1, 0, 0);                              \
                                                                       \
       break;                                                          \
@@ -546,6 +547,7 @@ static bool ensure_daemon_created(bool is_64bit) {
                                                                       \
       tracing_state = STOPPING;                                       \
       monitor_stop_reason = "ReZygiskd not running";                  \
+      update_status(NULL);                                            \
       ptrace(PTRACE_INTERRUPT, 1, 0, 0);                              \
                                                                       \
       break;                                                          \
@@ -562,6 +564,7 @@ static bool ensure_daemon_created(bool is_64bit) {
                                                                    \
       tracing_state = STOPPING;                                    \
       monitor_stop_reason = "Zygote crashed";                      \
+      update_status(NULL);                                         \
       ptrace(PTRACE_INTERRUPT, 1, 0, 0);                           \
                                                                    \
       break;                                                       \
@@ -572,6 +575,7 @@ static bool ensure_daemon_created(bool is_64bit) {
                                                                    \
       tracing_state = STOPPING;                                    \
       monitor_stop_reason = "ReZygiskd not running";               \
+      update_status(NULL);                                         \
       ptrace(PTRACE_INTERRUPT, 1, 0, 0);                           \
                                                                    \
       break;                                                       \
@@ -968,18 +972,18 @@ static bool update_status(const char *message) {
   char status_text[256] = "Monitor: ";
   switch (tracing_state) {
     case TRACING: {
-      strcat(status_text, "✅");
+      strlcat(status_text, "✅", sizeof(status_text));
 
       break;
     }
     case STOPPING: [[fallthrough]];
     case STOPPED: {
-      strcat(status_text, "⛔");
+      strlcat(status_text, "⛔", sizeof(status_text));
 
       break;
     }
     case EXITING: {
-      strcat(status_text, "❌");
+      strlcat(status_text, "❌", sizeof(status_text));
 
       break;
     }
